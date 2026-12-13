@@ -1,0 +1,67 @@
+/* A tool for whoever is setting Tessel up, so it's compact rather than easy to aim at. */
+.panel {
+  box-sizing: border-box;
+  height: 100%;
+  overflow: auto;
+  padding: 10px;
+  background: var(--sheet);
+  color: var(--ink);
+  font-size: 13px;
+}
+.panel pre {
+  margin: 0 0 8px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+}
+.panel canvas {
+  display: block;
+  width: 100%;
+  height: 130px;
+  outline: 1px solid var(--sheet-edge);
+}
+.panel .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.panel .actions > * {
+  padding: 6px 10px;
+  border: 1px solid var(--ink);
+  background: var(--sheet);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.panel .actions > :disabled {
+  opacity: 0.4;
+}
+.panel input[type='file'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.panel .sliders {
+  columns: 2;
+  column-gap: 16px;
+}
+.panel .sliders label {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr 3.2em;
+  align-items: center;
+  gap: 6px;
+  break-inside: avoid;
+}
+.panel .sliders input {
+  min-width: 0;
+  accent-color: var(--guide-strong);
+}
+.panel .sliders output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.panel .sliders [data-changed] {
+  font-weight: 700;
+}

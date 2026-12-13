@@ -547,19 +547,20 @@ export function createEngine(options: EngineOptions): Engine {
     let result = recognise(said);
     let fresh = said;
     if (acted.length > 0) {
-      const same = result?.kind === 'commands' && acted.every((a, i) => sameCommand(a, result?.kind === 'commands' ? result.commands[i] : undefined));
-      if (same && result?.kind === 'commands') {
-        const more = result.commands.slice(acted.length);
+      const all = result?.kind === 'commands' ? result.commands : [];
+      if (acted.every((a, i) => sameCommand(a, all[i]))) {
+        const more = all.slice(acted.length);
         if (more.length === 0) {
           caption = { t, heard: said[0], kind: 'command', label: labels(acted) };
           actedWords = said[0].split(' ').length;
           return true;
         }
-        result = { ...result, commands: more };
+        result = { kind: 'commands', commands: more, exact: true };
       } else {
         // It doesn't add up to a phrase as a whole, perhaps because the first part changed the screen.
-        fresh = said.map((text) => text.split(' ').slice(actedWords).join(' ')).filter(Boolean);
-        if (fresh.length === 0) return true;
+        const added = said.map((text) => text.split(' ').slice(actedWords).join(' '));
+        if (!added[0]) return true; // the best guess has nothing new, whatever the others say
+        fresh = added.filter(Boolean);
         result = recognise(fresh);
       }
     }
@@ -991,7 +992,7 @@ export function createEngine(options: EngineOptions): Engine {
       settings,
       calibration: calibrator ? calibrating : null,
       calibrated,
-      recentring: settler !== null,
+      recentring: settler?.progress ?? null,
     };
   }
 

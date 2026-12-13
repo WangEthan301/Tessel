@@ -23,7 +23,8 @@ export function demoSession(): Session {
   person.say('teal').wait(500).paintThrough([at(3, 7), at(1, 7)], 620).paintThrough([at(2, 6)], 300);
   person.paintThrough([at(7, 3), at(7, 1)], 620).paintThrough([at(6, 2)], 300);
 
-  person.pointAt({ x: 1010, y: 380 }).wait(300).say('repeat').wait(3000);
+  // Out of the way, so there's nothing over the cloth.
+  person.pointAt({ x: 660, y: 26 }).wait(300).say('repeat').wait(3000);
   person.say('half drop').wait(2400);
   person.say('show tote').wait(2300);
   person.say('show phone case').wait(2300);
@@ -31,7 +32,7 @@ export function demoSession(): Session {
 
   // And without a word: the background changes everywhere at once.
   person.pointAt('colour:cream').wait(1150).pointAt('swap').wait(1150).pointAt('colour:navy').wait(1300);
-  person.pointAt({ x: 1010, y: 380 }).wait(2200);
+  person.pointAt({ x: 660, y: 26 }).wait(2200);
   person.say('show cushion').wait(2200).say('show wallpaper').wait(3200);
 
   const inputs = person.inputs();

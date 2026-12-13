@@ -11,6 +11,8 @@ export default defineConfig({
   preview: { port: 4173, strictPort: true, headers: SECURITY_HEADERS },
   test: {
     environment: 'node',
+    // Some of these simulate minutes of use, and the computer may be busy.
+    testTimeout: 60_000,
     include: ['tests/unit/**/*.test.ts', 'tests/replay/**/*.test.ts'],
   },
 });

@@ -1,0 +1,57 @@
+@import '@fontsource-variable/atkinson-hyperlegible-next';
+
+body {
+  margin: 24px;
+  background: #e4e8e7;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: flex-start;
+}
+#tile {
+  position: relative;
+  width: 560px;
+  height: 560px;
+  margin: 28px;
+}
+#paper {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#marks {
+  position: absolute;
+  inset: -28px;
+  width: calc(100% + 56px);
+  height: calc(100% + 56px);
+}
+#mesh {
+  width: 320px;
+  height: 180px;
+  background: #b78d76;
+}
+#cards {
+  display: grid;
+  grid-template-columns: repeat(4, 220px);
+  gap: 16px;
+}
+#cards canvas {
+  width: 220px;
+  height: 160px;
+}
+#cursor {
+  position: fixed;
+  left: -14px;
+  top: -14px;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #1f2629;
+  border-radius: 50%;
+}
+#cursor[data-state='hidden'] {
+  display: none;
+}
+[data-aimed] {
+  outline: calc(8px * var(--dwell)) solid #0b6a8c;
+}

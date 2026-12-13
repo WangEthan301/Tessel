@@ -46,6 +46,7 @@ export function createRuntime(): App {
     exporting: false,
     replaying: false,
     recording: false,
+    prompt: null,
     debug: false,
     announcement: { text: '', n: 0 },
   };
@@ -319,7 +320,7 @@ export function createRuntime(): App {
       const name = `tessel-${at.toISOString().slice(0, 19).replaceAll(':', '-')}.session.json`;
       download(name, new Blob([sessionToJson(recording.session, at.toISOString())], { type: 'application/json' }));
       recording = null;
-      setShell({ recording: false });
+      setShell({ recording: false, prompt: null });
       if (tracker) track('GPU');
       return;
     }
@@ -338,7 +339,7 @@ export function createRuntime(): App {
       return;
     }
     feed({ k: 'mark', t: now(), note: step.mark });
-    feed({ k: 'notice', t: now(), text: step.text });
+    setShell({ prompt: { text: step.text, cell: step.cell ?? null } });
     capturing = setTimeout(() => prompt(index + 1), step.ms);
   }
 
@@ -424,6 +425,7 @@ export function createRuntime(): App {
     now,
     tune: (patch) => feed({ k: 'settings', t: now(), patch }),
     toggleDebug: () => setShell({ debug: !shell.debug }),
+    setPrompt: (prompt) => setShell({ prompt }),
     toggleRecording,
     replay: (json) => startReplay(json),
     stopReplay,

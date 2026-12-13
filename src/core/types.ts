@@ -304,8 +304,8 @@ export interface UiState {
   readonly settings: Settings;
   readonly calibration: CalibrationProgress | null;
   readonly calibrated: boolean;
-  /** True while waiting for the head to settle on the centre dot. */
-  readonly recentring: boolean;
+  /** While waiting for the head to settle on the centre dot: how close it is, from 0 to 1. Otherwise null. */
+  readonly recentring: number | null;
 }
 
 export interface EngineView {

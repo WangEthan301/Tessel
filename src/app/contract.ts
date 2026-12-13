@@ -1,4 +1,4 @@
-import type { EngineView, Layout, Ms, Point, SettingsPatch, TileDoc, UiState, VoiceSource } from '../core/types';
+import type { Cell, EngineView, Layout, Ms, Point, SettingsPatch, TileDoc, UiState, VoiceSource } from '../core/types';
 
 /**
  * What the interface needs from the running app. The interface never touches the engine, the camera or
@@ -38,6 +38,8 @@ export interface Shell {
   /** A recording is playing instead of the live camera. Always shown on screen. */
   readonly replaying: boolean;
   readonly recording: boolean;
+  /** During a guided recording: what to do now, and the cell of a 16 by 16 grid it's about, if it is. */
+  readonly prompt: { text: string; cell: Cell | null } | null;
   readonly debug: boolean;
   /** The latest thing to read out to screen readers. `n` changes every time, even if the words don't. */
   readonly announcement: { text: string; n: number };
@@ -76,6 +78,8 @@ export interface App {
   now(): Ms;
   tune(patch: SettingsPatch): void;
   toggleDebug(): void;
+  /** Asks the person to do something, and marks the cell it's about. Null to stop asking. */
+  setPrompt(prompt: Shell['prompt']): void;
   /** Starts recording, or stops and saves it as a file. `guided` runs the capture script. */
   toggleRecording(guided?: boolean): void;
   /** Plays a recording through the real engine. */
@@ -90,7 +94,8 @@ export interface App {
 export interface Painter {
   /** `paper` shows the cells, `marks` sits on top for the cursor, outlines and mirror lines. */
   attachTile(paper: HTMLCanvasElement, marks: HTMLCanvasElement): () => void;
-  attachPreview(canvas: HTMLCanvasElement): () => void;
+  /** `covered` says how much of the bottom lies behind something else, in CSS pixels, so products keep clear of it. */
+  attachPreview(canvas: HTMLCanvasElement, covered?: () => number): () => void;
   /** The face mesh, drawn over the webcam picture. */
   attachMesh(canvas: HTMLCanvasElement): () => void;
   /**

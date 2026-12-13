@@ -1,0 +1,34 @@
+/*
+ * Quiet studio: the person's pattern is the only strong colour on screen.
+ *
+ * The one accent is non-photo blue, the colour print designers drew guidelines in because it doesn't
+ * show up in print. It means the same here: anything blue is a guide, and won't be on the fabric.
+ */
+:root {
+  --desk: #e4e8e7; /* what the sheets lie on */
+  --sheet: #ffffff;
+  --sheet-edge: #c9d0cf;
+  --ink: #1f2629;
+  --ink-soft: #4f595d; /* 6.4:1 on the desk */
+  --guide: #8fcfe4; /* lines and fills that never print */
+  --guide-strong: #0b6a8c; /* the same idea where it has to be read: 5.9:1 on white */
+
+  --font: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+
+  /*
+   * One design unit. The editor is drawn for a 1280x720 window and everything grows from there
+   * together, so dwell targets stay large on a large screen.
+   */
+  --u: max(0.8px, min(100vw / 1280, 100vh / 720));
+
+  --text-small: calc(15 * var(--u));
+  --text: calc(18 * var(--u));
+  --text-large: calc(24 * var(--u));
+  --text-huge: calc(44 * var(--u));
+}
+
+/* For the interface only: nothing on a canvas needs these. */
+:root {
+  --unavailable: #8a9598; /* for what can't be used right now, so it is meant to recede */
+  --shade: rgb(31 38 41 / 0.62); /* over the studio when something has to be answered first */
+}
