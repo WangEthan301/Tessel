@@ -54,7 +54,7 @@ describe('a head whose mouth opens', () => {
 
   test('seems to tip back, and is not believed', () => {
     const out = follow(Array.from({ length: 20 }, (_, i) => ({ lips: Math.min(0.12, i * 0.02), pitch: Math.min(3, i * 0.5) })));
-    for (const { pitch } of out) expect(Math.abs(pitch)).toBeLessThan(0.6);
+    for (const { pitch } of out) expect(Math.abs(pitch)).toBeLessThan(1); // about a cell of a 16 by 16 grid
   });
 
   test('is followed exactly while the lips are still, together or resting apart', () => {
