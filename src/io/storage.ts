@@ -21,7 +21,7 @@ export interface Store {
 }
 
 const DESIGNS = 'tessel.designs';
-const SETTINGS = 'tessel.settings';
+const SETTINGS = 'tessel.settings.2';
 /** The second way of measuring. What the first one saved could hold a bad guess at how a mouth tips a head, so it isn't read. */
 const CALIBRATION = 'tessel.calibration.2';
 
@@ -58,7 +58,8 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'> | null
       return write(DESIGNS, saved.map((d) => ({ savedAt: d.savedAt, design: docToJson(d.doc) })));
     },
     settings: () => readSettings(read(SETTINGS)),
-    saveSettings: (settings) => void write(SETTINGS, settings),
+    // Only the adjustments that were made, so that better starting values reach people who never made any.
+    saveSettings: (settings) => void write(SETTINGS, { ...settings, tuning: Object.fromEntries(Object.entries(settings.tuning).filter(([key, value]) => value !== DEFAULT_TUNING[key as keyof Tuning])) }),
     calibration: () => readCalibration(read(CALIBRATION)),
     saveCalibration: (calibration) => void write(CALIBRATION, calibration),
   };
@@ -115,6 +116,7 @@ export function readCalibration(value: unknown): Calibration | null {
     range: { left, right, up, down },
     jaw: { rest, open, speech },
     brow: { rest: browRest, raised },
+    ...(isNumber(value.lips) && { lips: value.lips }),
     tip: { yaw: isNumber(tip.yaw) ? tip.yaw : 0, pitch: isNumber(tip.pitch) ? tip.pitch : 0 },
   };
 }

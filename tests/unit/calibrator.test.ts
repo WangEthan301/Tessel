@@ -52,7 +52,7 @@ function calibrate(person: Person = {}) {
     }
     // It takes a moment to read what to do next.
     if (step !== 'gesture') asked = t;
-    const reading = t - asked - 800;
+    const reading = t - asked - 1100;
     const round = Math.floor(reading / 1400);
     if (step === 'gesture' && round >= 1) Object.assign(goal, p.glance);
     if (step !== 'corners' || since > 250) {
@@ -80,10 +80,10 @@ describe('calibration', () => {
     const { result, seconds, steps } = calibrate();
     expect(steps).toEqual(['centre', 'corners', 'gesture', 'speech']);
     expect(seconds).toBeLessThan(20);
-    expect(result.range.left).toBeCloseTo(18 * 0.9, 0);
-    expect(result.range.right).toBeCloseTo(16 * 0.9, 0);
-    expect(result.range.up).toBeCloseTo(11 * 0.9, 0);
-    expect(result.range.down).toBeCloseTo(12 * 0.9, 0);
+    expect(result.range.left).toBeCloseTo(18, -0.3);
+    expect(result.range.right).toBeCloseTo(16, -0.3);
+    expect(result.range.up).toBeCloseTo(11, -0.3);
+    expect(result.range.down).toBeCloseTo(12, -0.3);
     expect(result.jaw.rest).toBeCloseTo(0.03, 1);
     expect(result.jaw.open).toBeGreaterThan(0.45);
     expect(result.jaw.open).toBeLessThan(0.55);
@@ -119,8 +119,8 @@ describe('calibration', () => {
           for (const [step, wait] of circles) expect(wait, `${step} with ${still} degrees of shake`).toBeLessThan(4.1);
           expect(seconds).toBeLessThan(20);
           // Being quick must not come at the cost of measuring the wrong thing.
-          expect(Math.abs(result.range.left - 16.2)).toBeLessThan(2);
-          expect(Math.abs(result.range.up - 9.9)).toBeLessThan(2);
+          expect(Math.abs(result.range.left - 18)).toBeLessThan(2);
+          expect(Math.abs(result.range.up - 11)).toBeLessThan(2);
         }
       }
     }

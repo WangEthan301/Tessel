@@ -10,8 +10,8 @@ const at = (row: number, column: number) => row * 16 + column;
  * What "Watch a demo" plays: one person drawing a quarter of a flower and turning it into cloth. It is a
  * simulated person, noise and all, going through the real engine, and the app always labels it a replay.
  */
-export function demoSession(): Session {
-  const person = new Performer({ seed: 2026, angleNoise: 0.14, tilt: 2, layout: EDITOR });
+export function demoSession(seed = 2026): Session {
+  const person = new Performer({ seed, angleNoise: 0.14, tilt: 2, layout: EDITOR });
   person.wait(900).pointAt(at(8, 8)).wait(300);
 
   person.say('mirror both').wait(1000);

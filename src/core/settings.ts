@@ -11,7 +11,7 @@ export const DEFAULT_TUNING: Tuning = {
   cellHysteresis: 0.25, // of a cell, past the shared edge, before moving to the next cell
   tileMargin: 0.75, // cells outside the tile that still count as its edge cells
   controlGrow: 12, // px a control grows while the pointer is on it
-  weightTile: 1.35, // share of head movement given to the tile, relative to its size
+  weightTile: 1.8, // share of head movement given to the tile, relative to its size
   weightPreview: 0.6,
   awayFactor: 1.4, // times the calibrated range
 

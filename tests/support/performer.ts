@@ -235,7 +235,7 @@ export class Performer {
         t: captured + cameraDelay,
         face: {
           tracked,
-          head: poseAt(calibration.neutral, yaw + angleNoise * this.normal() + shake, pitch + tilt * open + flinch * (1 - Math.exp(-open / 0.15)) + angleNoise * this.normal() + shake * 0.6),
+          head: poseAt(calibration.neutral, yaw + angleNoise * this.normal() + shake, pitch + tilt * open + flinch * (1 - Math.exp(-open / 0.25)) + angleNoise * this.normal() + shake * 0.6),
           jawOpen: calibration.jaw.rest + open * (calibration.jaw.open - calibration.jaw.rest) + 0.006 * this.normal(),
           browUp: calibration.brow.rest + raised * (calibration.brow.raised - calibration.brow.rest) + 0.01 * this.normal(),
           lips: 0.002 + 0.13 * open + 0.004 * (lipNoise() - 0.5),

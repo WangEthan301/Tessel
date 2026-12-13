@@ -42,6 +42,7 @@ export function practise(app: App, report: (practice: Practice) => void): () => 
     clearInterval(timer);
     app.setPrompt(null);
   }
+  if (app.view().doc.size !== 16) app.press('grid:16');
   report({ ...practice });
   next();
   return stop;

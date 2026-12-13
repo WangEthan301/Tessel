@@ -2,6 +2,7 @@ import { commandKey, findCommand, parseSwapArg, type CommandDef, type Mode } fro
 import { WORDS, createCalibrator, createSettler, type Calibrator, type Settler } from './head/calibrator';
 import { createPointerMap, type PointerMap } from './head/mapper';
 import { createLeapGuard } from './head/leapGuard';
+import { createMouthTip } from './head/mouthTip';
 import { createOneEuro } from './head/oneEuro';
 import { anglesFrom, type HeadAngles } from './head/rotationFit';
 import { cellsBetween } from './paint/line';
@@ -66,21 +67,8 @@ const LOOKBACK_MS = 80;
 const SETTLE_MS = 100;
 /** After the pointer has been held, any difference from the head's real direction fades over this long. */
 const FADE_MS = 250;
-/**
- * A mouth that is moving seems to turn the head, and to the camera there is no telling that from the real
- * thing. So while it moves the pointer stays where it is, unless the head goes further than a mouth could
- * account for: this share of its range each way. Then it follows, that far behind, and catches up afterwards.
- */
-const MOUTH_SLACK = { across: 0.25, along: 0.55 };
-/** The mouth counts as moving if it has changed by this much within this long: in openings, and in face widths. */
-const MOUTH_MS = 200;
-const MOUTH_MOVED = { jaw: 0.1, lips: 0.014 };
-/** By the time that shows, the head has already seemed to turn for this long. */
-const MOUTH_NOTICED_MS = 100;
-/** A mouth that stays open goes on looking like a turned head, so the pointer is let go very gently. */
-const OPEN_FADE_MS = 8000;
-/** Open at all, as opposed to at rest, on the person's own scale. */
-const AJAR = 0.08;
+/** Without a measure of the lips, they are taken to part once the jaw has opened this far, and to be this far apart when it is wide open. */
+const GUESSED_LIPS = { from: 0.35, wide: 0.13 };
 /** How far back "where were you pointing when you started speaking" can reach. */
 const TRAIL_MS = 4000;
 /** Microphone silent this long means there isn't one. */
@@ -146,10 +134,11 @@ interface Stroke {
   began: Ms;
 }
 
-/** Whether a colour was said, going by everything recognisers are known to make of its name. */
-function sounds(colour: string, text: string): boolean {
+/** How many times a colour was said, going by everything recognisers are known to make of its name. */
+function said(colour: string, text: string): number {
   const { label, say, misheard } = findCommand('colour', colour)!;
-  return [label, ...say, ...misheard].some((phrase) => ` ${text} `.includes(` ${normalise(phrase)} `));
+  const names = new Set([label, ...say, ...misheard].map(normalise));
+  return text.split(' ').filter((word) => names.has(word)).length;
 }
 
 const labels = (commands: readonly Matched[]) => commands.map((c) => c.label).join(', ');
@@ -198,11 +187,8 @@ export function createEngine(options: EngineOptions): Engine {
   let recent: { t: Ms; yaw: number; pitch: number }[] = []; // the same, unfiltered
   let offset: Vector = { a: 0, b: 0 };
   let fadeSince: Ms | null = null; // null while painting, when the offset must not drift
-  let fadeMs = FADE_MS;
   const leaps = createLeapGuard();
-  let mouth: { t: Ms; jaw: number; lips: number }[] = [];
-  /** The pointer is staying put because the mouth is moving. */
-  let anchored = false;
+  const mouthTip = createMouthTip();
   let held: Sample | null = null;
   let trail: Sample[] = [];
   let point: Point = { x: 640, y: 360 };
@@ -247,6 +233,8 @@ export function createEngine(options: EngineOptions): Engine {
   let recognising = false;
   /** Tessel is making a sound until then. */
   let soundingUntil: Ms = 0;
+  /** What was heard of it. */
+  let echo: { id: number; times: Map<string, number> } | null = null;
 
   // ---- calibration
   let calibrator: Calibrator | null = null;
@@ -358,18 +346,22 @@ export function createEngine(options: EngineOptions): Engine {
       const along = (signal: number, rest: number, full: number) => (signal - rest) / Math.max(0.05, full - rest);
       jawLevel = along(next.jawOpen, jaw.rest, jaw.open);
       gestureLevel = settings.paintWith === 'eyebrows' ? along(next.browUp, brow.rest, brow.raised) : jawLevel;
-      mouth.push({ t, jaw: jawLevel, lips: next.lips ?? 0 });
-      while (mouth[0].t < t - MOUTH_MS) mouth.shift();
     }
 
     if (settings.pointer === 'head') {
       if (next.tracked) {
-        const turned = withoutTip(anglesFrom(calibration.neutral, next.head), next.jawOpen);
-        const angles = { yaw: turned.yaw - nudged.yaw, pitch: turned.pitch - nudged.pitch };
-        rawPoint = map.toScreen(angles);
-        const before = steered();
-        const last = current;
+        const turned = anglesFrom(calibration.neutral, next.head);
+        const seen = { yaw: turned.yaw - nudged.yaw, pitch: turned.pitch - nudged.pitch };
+        rawPoint = map.toScreen(seen);
         if (leaps.believes(turned, t)) {
+          const angles = mouthTip.correct(seen, {
+            t,
+            lips: next.lips ?? Math.max(0, jawLevel - GUESSED_LIPS.from) * GUESSED_LIPS.wide,
+            rest: calibration.lips ?? 0,
+            tip: calibration.tip,
+            from: { yaw: current.a, pitch: current.b },
+            busy: held !== null || gate.phase === 'painting',
+          });
           recent.push({ t, ...angles });
           while (recent[0].t < t - SETTLE_MS) recent.shift();
           current = {
@@ -377,7 +369,6 @@ export function createEngine(options: EngineOptions): Engine {
             b: filterB.filter(angles.pitch, t, settings.tuning),
           };
         }
-        stayWhileMouthMoves(before, last);
         const away = map.reach({ yaw: current.a, pitch: current.b }) > settings.tuning.awayFactor;
         status = away ? 'away' : 'ok';
         if (away) liftPen();
@@ -421,47 +412,8 @@ export function createEngine(options: EngineOptions): Engine {
 
   /** The head's direction with any leftover from holding the pointer added on. */
   function steered(): Vector {
-    const left = fadeSince === null ? 1 : Math.max(0, 1 - (t - fadeSince) / fadeMs);
+    const left = fadeSince === null ? 1 : Math.max(0, 1 - (t - fadeSince) / FADE_MS);
     return { a: current.a + offset.a * left, b: current.b + offset.b * left };
-  }
-
-  function fade(ms: Ms) {
-    fadeSince = t;
-    fadeMs = ms;
-  }
-
-  function letGo() {
-    fade(jawLevel >= AJAR ? OPEN_FADE_MS : FADE_MS);
-  }
-
-  function mouthMoving() {
-    const swing = (of: 'jaw' | 'lips') => Math.max(...mouth.map((m) => m[of])) - Math.min(...mouth.map((m) => m[of]));
-    return swing('jaw') >= MOUTH_MOVED.jaw || swing('lips') >= MOUTH_MOVED.lips;
-  }
-
-  /** `before` is where the pointer was a frame ago, and `last` where the head was. See MOUTH_SLACK. */
-  function stayWhileMouthMoves(before: Vector, last: Vector) {
-    if (held) {
-      anchored = false;
-      return;
-    }
-    if (!mouthMoving()) {
-      if (!anchored) return;
-      anchored = false;
-      // What's left while painting belongs to the line being drawn. See release().
-      if (gate.phase !== 'painting') letGo();
-      return;
-    }
-    const { left, right, up, down } = calibration.range;
-    const from = anchored ? before : (sampleAt(t - MOUTH_NOTICED_MS)?.at ?? before);
-    const stay = (was: number, is: number, slack: number) => is + Math.max(-slack, Math.min(slack, was - is));
-    // Already further off than that, from painting perhaps, is no reason to jump.
-    offset = {
-      a: stay(from.a, current.a, Math.max(MOUTH_SLACK.across * Math.min(left, right), Math.abs(before.a - last.a))) - current.a,
-      b: stay(from.b, current.b, Math.max(MOUTH_SLACK.along * Math.min(up, down), Math.abs(before.b - last.b))) - current.b,
-    };
-    fadeSince = null;
-    anchored = true;
   }
 
   function follow() {
@@ -531,13 +483,6 @@ export function createEngine(options: EngineOptions): Engine {
     follow();
   }
 
-  /** Takes off what opening the mouth does to the head by itself. */
-  function withoutTip({ yaw, pitch }: HeadAngles, jawOpen: number): HeadAngles {
-    const { rest, open } = calibration.jaw;
-    const level = Math.min(1, Math.max(0, (jawOpen - rest) / Math.max(0.05, open - rest)));
-    return { yaw: yaw - calibration.tip.yaw * level, pitch: pitch - calibration.tip.pitch * level };
-  }
-
   /** Lets go without a jump: the pointer stays put, and any difference is either kept (painting) or faded out. */
   function release() {
     if (!held) return;
@@ -546,13 +491,17 @@ export function createEngine(options: EngineOptions): Engine {
       // leave the pointer creeping off afterwards. Start it again from where the head really is.
       const mean = (pick: (r: (typeof recent)[number]) => number) => recent.reduce((sum, r) => sum + pick(r), 0) / recent.length;
       current = { a: mean((r) => r.yaw), b: mean((r) => r.pitch) };
+      if (gate.phase !== 'painting') {
+        const { yaw, pitch } = mouthTip.stayed({ yaw: held.at.a, pitch: held.at.b });
+        current = { a: current.a + yaw, b: current.b + pitch };
+        recent = recent.map((r) => ({ t: r.t, yaw: r.yaw + yaw, pitch: r.pitch + pitch }));
+      }
       const { t: at } = recent[recent.length - 1];
       filterA.settleAt(current.a, at);
       filterB.settleAt(current.b, at);
     }
     offset = { a: held.at.a - current.a, b: held.at.b - current.b };
-    if (gate.phase === 'painting') fadeSince = null;
-    else letGo();
+    fadeSince = gate.phase === 'painting' ? null : t;
     held = null;
     follow();
   }
@@ -581,7 +530,7 @@ export function createEngine(options: EngineOptions): Engine {
     );
     events.forEach(onGate);
     // However a stroke ends, what's left of the offset has to fade, or the pointer would stay off-target.
-    if (gate.phase !== 'painting' && !held && !anchored && fadeSince === null) fade(FADE_MS);
+    if (gate.phase !== 'painting' && !held && fadeSince === null) fadeSince = t;
   }
 
   function onGate(event: GateEvent) {
@@ -723,10 +672,21 @@ export function createEngine(options: EngineOptions): Engine {
     return levelAt !== null && t - levelAt < MIC_GONE_MS;
   }
 
+  /**
+   * Which of the words asked for during setup have been said. Tessel reads them out itself, and the microphone
+   * may hear that, so whatever an utterance held by the time it had finished doesn't count.
+   */
+  function hearWords(id: number, texts: readonly string[]) {
+    const times = (word: string) => Math.max(0, ...texts.map((text) => said(word, text)));
+    const own = t < soundingUntil + ASSUMED_SPEECH_MS && (echo?.id === id || t < soundingUntil || soundingUntil > 0 && (voice.state.onset ?? 0) < soundingUntil);
+    if (own) echo = { id, times: new Map(WORDS.map((word) => [word, times(word)])) };
+    for (const word of WORDS) if (times(word) > (echo?.id === id ? echo.times.get(word)! : 0)) calibrator?.heard(word);
+  }
+
   function onSpeech({ utterance: id, texts, final }: Transcript) {
     if (settings.voice === 'off') return;
     recognising = true; // whatever it may have said
-    if (calibrator) for (const word of WORDS) if (texts.some((text) => sounds(word, normalise(text)))) calibrator.heard(word);
+    if (calibrator) hearWords(id, texts.map(normalise));
     const { onset, lastLoud } = voice.state;
     if (id === utterance) {
       // More of the same utterance. If they paused and spoke again, that's when they began on the new part.
@@ -998,7 +958,7 @@ export function createEngine(options: EngineOptions): Engine {
           settlingSince = t;
           resting = [];
           interrupt();
-          effects.push({ e: 'announce', text: 'Point your nose at the dot and hold still' });
+          if (screen !== 'home') effects.push({ e: 'announce', text: 'Point your nose at the dot and hold still' });
         }
         break;
       case 'calibrate':
@@ -1161,8 +1121,8 @@ export function createEngine(options: EngineOptions): Engine {
       recent = [];
       offset = { a: 0, b: 0 };
       fadeSince = null;
-      anchored = false;
       leaps.reset();
+      mouthTip.reset();
       filterA.reset();
       filterB.reset();
       current = settings.pointer === 'system' ? { a: point.x, b: point.y } : { a: 0, b: 0 };
@@ -1235,7 +1195,7 @@ export function createEngine(options: EngineOptions): Engine {
     const usual = (pick: (f: FaceSignals) => number) => resting.map(pick).sort((a, b) => a - b)[Math.floor(resting.length / 2)];
     const jawRest = Math.min(usual((f) => f.jawOpen), jaw.open - SMALLEST_OPENING);
     const browRest = Math.min(usual((f) => f.browUp), brow.raised - SMALLEST_OPENING);
-    calibration = { ...calibration, neutral, jaw: { ...jaw, rest: jawRest, speech: Math.max(jawRest, jaw.speech) }, brow: { ...brow, rest: browRest } };
+    calibration = { ...calibration, neutral, lips: usual((f) => f.lips ?? 0), jaw: { ...jaw, rest: jawRest, speech: Math.max(jawRest, jaw.speech) }, brow: { ...brow, rest: browRest } };
     recalibrated();
     settled();
     say('Centred');
@@ -1258,9 +1218,9 @@ export function createEngine(options: EngineOptions): Engine {
     filterA.reset();
     filterB.reset();
     leaps.reset();
+    mouthTip.reset();
     offset = { a: 0, b: 0 };
     fadeSince = null;
-    anchored = false;
     nudged = { yaw: 0, pitch: 0 };
   }
 
@@ -1327,7 +1287,8 @@ export function createEngine(options: EngineOptions): Engine {
       settings,
       calibration: calibrator ? calibrating : null,
       calibrated,
-      recentring: settler?.progress ?? null,
+      // On the landing page it goes on quietly, behind whatever they are reading.
+      recentring: screen === 'home' ? null : (settler?.progress ?? null),
     };
   }
 

@@ -55,11 +55,12 @@ export function createMarks(app: App): Marks {
       const shown = tool === 'eraser' ? doc.ground : tool === 'swap' ? null : colour;
       mirrored(at, doc.size, doc.symmetry).forEach((cell, i) => {
         const rect = cellRect(cell, doc.size, paper.w);
-        // Reflections are fainter, but the colour isn't: a mixture would be a colour nobody chose.
-        ctx.globalAlpha = i === 0 ? 1 : 0.55;
-        drawCell(ctx, rect, style, ratio);
+        // Only the cell being pointed at gets the full outline, and the pointer's ring. Reflections are faint and
+        // small, so it's plain which is which. Their colour isn't fainter: a mixture would be one nobody chose.
+        ctx.globalAlpha = i === 0 ? 1 : 0.4;
+        drawCell(ctx, rect, i === 0 || style === 'hatched' ? style : 'plain', ratio);
         ctx.globalAlpha = 1;
-        if (shown !== null) drawDisc(ctx, rect, shown, tool === 'eraser', ratio);
+        if (shown !== null) drawDisc(ctx, rect, shown, tool === 'eraser', ratio, i === 0 ? 0.23 : 0.14);
       });
     },
   };
@@ -93,9 +94,9 @@ function drawBullseye(ctx: Context, { x, y, w, h }: Rect, ratio: number) {
 }
 
 /** The colour about to go down. */
-function drawDisc(ctx: Context, { x, y, w, h }: Rect, colour: ColourId, ring: boolean, ratio: number) {
+function drawDisc(ctx: Context, { x, y, w, h }: Rect, colour: ColourId, ring: boolean, ratio: number, size: number) {
   ctx.beginPath();
-  ctx.arc(x + w / 2, y + h / 2, w * 0.23, 0, Math.PI * 2);
+  ctx.arc(x + w / 2, y + h / 2, w * size, 0, Math.PI * 2);
   ctx.fillStyle = PALETTE[colour].hex;
   ctx.fill();
   if (!ring) return;

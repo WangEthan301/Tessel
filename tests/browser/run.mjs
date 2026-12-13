@@ -109,6 +109,7 @@ await check('mouse: drawing, mirroring, the reveal and every product', {}, async
   await open(page);
   await page.getByRole('button', { name: 'Use a mouse' }).click();
   await page.waitForSelector('[data-tile]');
+  await page.keyboard.press('Shift+Digit7');
   await page.keyboard.press('Shift+Digit4');
   expect(await page.evaluate(() => window.tessel.ui().symmetry), 'both', 'mirroring');
   await control(page, 'colour:teal').click();
@@ -264,7 +265,13 @@ await check('pages: each has its own address, Home is always there, and the came
   await page.waitForFunction(() => window.tessel.shell().camera === 'live' && window.tessel.ui().calibration, undefined, { timeout: 30_000 });
   await page.waitForTimeout(900);
   await shot(page, 'calibrating');
+  await control(page, 'home').click();
+  await at('/', 'home');
+  expect(await page.evaluate(() => window.tessel.shell().camera), 'off', 'it was only borrowed from the mouse');
   // Home from each screen, with the same camera running throughout.
+  await control(page, 'start:camera').click();
+  await at('/calibrate', 'calibration');
+  await page.waitForFunction(() => window.tessel.shell().camera === 'live', undefined, { timeout: 30_000 });
   await page.evaluate(() => (window.same = window.tessel.video.srcObject));
   await control(page, 'home').click();
   await at('/', 'home');
@@ -533,6 +540,100 @@ await check('trouble: voice is switched about while the prompt is up', { camera 
   await page.evaluate(() => (window.prompting = false));
   await page.waitForTimeout(400);
   expect([await microphones(), await page.evaluate(() => window.listening)], [0, 0], 'microphones and recognisers after switching off again');
+});
+
+/** A recogniser that hears whatever `window.say` is given. */
+const listener = (page) =>
+  page.addInitScript(() => {
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+      static available = async () => 'available';
+      static install = async () => true;
+      start() {
+        this.said = [];
+        window.say = (transcript) => {
+          this.said.push(Object.assign([{ transcript }], { isFinal: true }));
+          this.onresult({ resultIndex: this.said.length - 1, results: this.said });
+        };
+        setTimeout(() => this.onstart?.());
+      }
+      abort() {}
+    };
+  });
+
+await check('hands-free: coming back, centring, and starting and stopping the demo without a click', { camera }, async (page) => {
+  await been(page);
+  await devices(page);
+  await listener(page);
+  await open(page);
+  await until(page, 'the landing page to centre itself', () => window.tessel.view().pointer.status === 'ok' && window.tessel.ui().notice?.text === 'Centred', 30_000);
+  expect(await page.evaluate(() => [location.pathname, window.tessel.ui().recentring]), ['/', null], 'nothing in the way of reading it');
+  await until(page, 'voice', () => window.say && window.tessel.shell().voice === 'listening');
+  await page.evaluate(() => window.say('start demo'));
+  await until(page, 'the demo', () => window.tessel.shell().replaying && location.pathname === '/demo');
+  await page.getByText('Say \u201cstop\u201d').first().waitFor();
+  await page.waitForTimeout(2500);
+  const before = await page.evaluate(() => window.tessel.ui().screen);
+  ok(before === 'editor', 'the demo should be showing the editor');
+  await page.evaluate(() => window.say('stop'));
+  await until(page, 'the landing page', () => !window.tessel.shell().replaying && location.pathname === '/');
+  await page.waitForTimeout(3000);
+  expect(await page.evaluate(() => [location.pathname, window.tessel.ui().screen]), ['/', 'home'], 'nothing chosen by itself afterwards');
+});
+
+await check('hands-free: opening the demo directly ends with the camera ready', { camera }, async (page) => {
+  await been(page);
+  await devices(page);
+  await page.goto(new URL('demo?test', server.url).href);
+  await page.waitForFunction(() => window.tessel?.shell().replaying);
+  await page.evaluate(() => window.tessel.stopReplay());
+  await cameraIs(page, 'live', 30_000);
+  expect(await page.evaluate(() => location.pathname), '/', 'the address');
+});
+
+await check('camera: a prompt that was closed is shown again when asked, and a mouse keeps it off', { camera }, async (page) => {
+  await devices(page, { refuse: 'NotAllowedError' });
+  await page.addInitScript(() => {
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = (what) => (what.name === 'camera' ? Promise.resolve({ state: 'prompt' }) : query(what));
+  });
+  await open(page);
+  await control(page, 'start:camera').click();
+  await cameraIs(page, 'blocked');
+  await page.evaluate(() => (window.refuse = null));
+  await control(page, 'home').click();
+  await control(page, 'start:camera').click();
+  await cameraIs(page, 'live', 30_000);
+  // Calibrating from the mouse borrows the camera, and Back returns it.
+  await page.evaluate(() => window.tessel.press('home'));
+  await control(page, 'start:mouse').click();
+  await page.waitForSelector('[data-tile]');
+  await control(page, 'settings').click();
+  await control(page, 'calibrate').click();
+  await cameraIs(page, 'live', 30_000);
+  await control(page, 'back').click();
+  await cameraIs(page, 'off');
+  await control(page, 'back').click();
+  await page.waitForSelector('[data-tile]');
+  await paint(page, [3, 3]);
+  ok((await colourAt(page, 3, 3)) === 3, 'the mouse should still paint');
+});
+
+await check('mirroring: the ring marks the square being pointed at', {}, async (page) => {
+  await open(page, '&source=mouse');
+  await page.waitForSelector('[data-tile]');
+  expect(await page.evaluate(() => window.tessel.view().doc.size), 8, 'the grid a new design begins with');
+  const ring = async () => {
+    const { x, y } = await cell(page, 2, 1);
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(150);
+    return page.evaluate(() => document.querySelector('.pointer').dataset.state);
+  };
+  expect(await ring(), 'hidden', 'without a mirror, the outlined square is enough');
+  await control(page, 'mirror:next').click();
+  await control(page, 'mirror:next').click();
+  await control(page, 'mirror:next').click();
+  expect(await ring(), 'ok', 'with one, the ring shows');
+  await shot(page, 'mirrored-pointer');
 });
 
 for (const [width, height] of [[1280, 720], [1280, 632], [1024, 600], [1920, 1080], [800, 450]]) {

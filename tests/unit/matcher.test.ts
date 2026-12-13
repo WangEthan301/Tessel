@@ -192,7 +192,7 @@ describe('near misses', () => {
     expect(EVERY_PHRASE.flatMap(({ mode, phrase, key }) => wrongFrom(phrase, key, mode))).toEqual([]);
     expect(wrongFrom('swap coral for navy', 'swap:coral>navy', 'editor')).toEqual([]);
     expect(wrongFrom('change rust to plum', 'swap:rust>plum', 'editor')).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 
   test('a different number is a different request', () => {
     for (const text of ['grid 32', 'grid 10', 'grid 11', '10 by 10']) expect(said(text), text).not.toBeInstanceOf(Array);

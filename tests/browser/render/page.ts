@@ -41,6 +41,7 @@ const app = {
   ui: () => ui,
   pointer: () => view.pointer,
   mesh: () => mesh,
+  shell: () => ({ prompt: null, fit: 'good' }),
   now: () => clock ?? performance.now(),
   video: document.createElement('video'),
 } as unknown as App;

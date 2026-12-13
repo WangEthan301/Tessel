@@ -164,7 +164,7 @@ export const COMMANDS: readonly CommandDef[] = [
   def('save', undefined, 'Save', 'KeyS', 'automatic', { say: ['save design', 'save it'], misheard: ['safe', 'saves'] }),
   def('export', undefined, 'Export', 'KeyX', 'rail', { say: ['export design', 'export files', 'download'], misheard: ['exports', 'expert', 'x port', 'ex port', 'experts'] }),
   def('recentre', undefined, 'Recentre', 'KeyO', 'rail', {
-    modes: ANYWHERE,
+    modes: ['home', ...ANYWHERE],
     say: ['recenter', 're centre', 're center', 'centre', 'center'],
     misheard: ['re enter', 'reenter', 'recent or', 'recentered', 'recentred'],
   }),
@@ -172,9 +172,9 @@ export const COMMANDS: readonly CommandDef[] = [
   def('back', undefined, 'Back', 'Escape', 'screen', { modes: ['editor', 'gallery', 'settings', 'calibration'], say: ['go back', 'close'], misheard: ['bach', 'bak'] }),
 
   def('home', undefined, 'Home', 'Home', 'topbar', { modes: ['editor', 'gallery', 'settings', 'calibration'], say: ['go home', 'home page', 'landing page', 'start page'], misheard: ['homes', 'hone', 'go hone'] }),
-  def('start', 'camera', 'Start with my camera', 'KeyS', 'home', { modes: ['home'], say: ['start', 'start with camera', 'use my camera', 'open studio'], misheard: ['start with my cameras', 'starts'] }),
-  def('start', 'demo', 'Watch a demo', 'KeyT', 'home', { modes: ['home'], say: ['watch demo', 'watch the demo', 'demo', 'show demo'], misheard: ['watch a demos', 'demos', 'watch a memo'] }),
-  def('start', 'mouse', 'Use a mouse', 'KeyM', 'home', { modes: ['home'], say: ['mouse', 'use mouse', 'use my mouse'], misheard: ['use a house'] }),
+  def('start', 'camera', 'Start with my camera', 'KeyS', 'home', { modes: ['home'], exact: true, say: ['start', 'start with camera', 'start camera', 'use my camera', 'open studio'], misheard: ['start with my cameras', 'starts'] }),
+  def('start', 'demo', 'Watch a demo', 'KeyT', 'home', { modes: ['home'], exact: true, say: ['watch demo', 'watch the demo', 'demo', 'show demo', 'show the demo', 'start demo', 'start the demo', 'start a demo', 'play demo', 'play the demo'], misheard: ['watch a demos', 'demos', 'watch a memo'] }),
+  def('start', 'mouse', 'Use a mouse', 'KeyM', 'home', { modes: ['home'], exact: true, say: ['mouse', 'use mouse', 'use my mouse', 'use the mouse', 'start mouse', 'start with mouse', 'start with a mouse'], misheard: ['use a house'] }),
 
   def('calibrate', undefined, 'Calibrate', 'KeyK', 'settings', { modes: ['home', ...ANYWHERE, 'calibration'], say: ['recalibrate', 'calibrate again'], misheard: ['calibrates', 'calibrated', 'celebrate'] }),
   def('set', 'paint-mouth', 'Paint with mouth', 'Digit1', 'settings', { modes: ['settings'], say: ['use mouth', 'use my mouth'] }),

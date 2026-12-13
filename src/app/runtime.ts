@@ -2,10 +2,12 @@ import { commandKey, GALLERY_PAGE, type Mode } from '../core/commands';
 import { createEngine } from '../core/engine';
 import { createFaceFit } from '../core/head/faceFit';
 import { PALETTE } from '../core/palette';
+import { DEFAULT_CALIBRATION } from '../core/settings';
 import { ALMOST } from '../core/tile/starters';
 import { coloursUsed, createDoc } from '../core/tile/tile';
 import type { Calibration, CommandEvent, Effect, Engine, EngineInput, Layout, Ms, Settings, TileDoc, UiState } from '../core/types';
 import { phrasesFor } from '../core/voice/matcher';
+import { normalise } from '../core/voice/text';
 import { buildExport } from '../export/bundle';
 import { createCues, type Cues } from '../io/cues';
 import { openDevices, type Opened } from '../io/devices';
@@ -29,6 +31,9 @@ const TICK_MS = 33;
 const REOPEN_MS = 3000;
 /** How long to wait before starting the tracker again each time it fails: not at all, and then longer and longer. */
 const RESTART_MS = [0, 0, 1000, 2000, 4000, 8000];
+/** Said, or done, to stop a recording that is playing. */
+const STOP_WORDS = ['stop', 'stop demo', 'stop the demo', 'back', 'go back', 'home', 'go home', 'close'];
+const STOP_HOLD_MS = 1500;
 /** This many pictures in a row without trouble, and earlier failures no longer count. */
 const RECOVERED_FRAMES = 90;
 
@@ -41,9 +46,11 @@ export function createRuntime(): App {
   const now = (): Ms => performance.now() - origin;
   const store = createStore(safeStorage());
   const newId = () => crypto.randomUUID();
+  /** Large squares to begin with, which are the easiest to hit. */
+  const newDoc = () => createDoc(newId(), { size: 8 });
   const asked = new URLSearchParams(location.search);
 
-  const latest = store.designs().find((d) => !d.starter)?.doc ?? createDoc(newId());
+  const latest = store.designs().find((d) => !d.starter)?.doc ?? newDoc();
   let calibration: Calibration | null = store.calibration();
   // "?design=almost" opens a flower that is a line or two from finished.
   const live: Engine = createEngine({ doc: asked.get('design') === 'almost' ? { ...ALMOST, id: newId() } : latest, settings: store.settings(), calibration, screen: 'home' });
@@ -88,6 +95,8 @@ export function createRuntime(): App {
   let hearing = 0;
   /** The same for the camera. */
   let watching = 0;
+  /** The camera is only on because someone with a mouse is calibrating. */
+  let lentByMouse = false;
   let reopening = false;
   let failures = 0;
   let restart: ReturnType<typeof setTimeout> | undefined;
@@ -97,11 +106,25 @@ export function createRuntime(): App {
   // ================================================================ feeding the engine
 
   function feed(input: EngineInput) {
-    if (replay) return;
+    if (replay) {
+      if (asksToStop(input)) stopReplay();
+      return;
+    }
     fedAt = input.t;
     recording?.session.inputs.push({ ...input, t: input.t - recording.from });
     live.handle(input).forEach(act);
     changed();
+  }
+
+  let openSince: Ms | null = null;
+  /** Whoever started a demo hands-free has to be able to stop it the same way: by saying so, or with a mouth held open. */
+  function asksToStop(input: EngineInput): boolean {
+    if (input.k === 'speech') return input.transcript.texts.some((text) => STOP_WORDS.includes(normalise(text)));
+    if (input.k !== 'face') return false;
+    const { rest, open } = (calibration ?? DEFAULT_CALIBRATION).jaw;
+    if (!input.face.tracked || input.face.jawOpen < rest + 0.6 * (open - rest)) openSince = null;
+    else openSince ??= input.t;
+    return openSince !== null && input.t - openSince >= STOP_HOLD_MS;
   }
 
   function act(effect: Effect) {
@@ -131,11 +154,12 @@ export function createRuntime(): App {
         begin(effect.source);
         break;
       case 'watch':
-        if (shell.camera === 'off' || shell.source !== 'camera') useCamera();
+        lentByMouse = shell.source === 'mouse';
+        if (shell.camera !== 'live' || shell.source !== 'camera') useCamera();
         introduced = true; // this is the introduction
         break;
       case 'new':
-        feed({ k: 'load', t: now(), doc: createDoc(newId()) });
+        feed({ k: 'load', t: now(), doc: newDoc() });
         break;
       case 'open': {
         const chosen = shell.designs[effect.index - 1];
@@ -151,6 +175,7 @@ export function createRuntime(): App {
         remember(effect.settings);
         break;
       case 'calibrated':
+        lentByMouse = false;
         calibration = effect.calibration;
         store.saveCalibration(calibration);
         break;
@@ -224,6 +249,11 @@ export function createRuntime(): App {
     const { ui } = engine.view();
     if (ui === heldUi) return;
     heldUi = ui;
+    if (lentByMouse && !replay && ui.screen !== 'calibration') {
+      // They thought better of calibrating, so they go back to the mouse they came with.
+      lentByMouse = false;
+      begin('mouse');
+    }
     showAddress();
     listeners.forEach((listener) => listener());
   }
@@ -323,8 +353,8 @@ export function createRuntime(): App {
     if (source === 'mouse') feed({ k: 'settings', t: now(), patch: { pointer: store.settings().pointer } });
     // This is most likely a click, which is what Chrome wants to see before it will fetch this.
     if (live.view().ui.settings.voice === 'device') void fetchVoice();
-    if (shell.camera === 'off') void startCamera();
-    else introduced = false;
+    if (shell.camera === 'live') introduced = false;
+    else if (!video.srcObject && shell.camera !== 'asking') void startCamera();
     keepAwake();
   }
 
@@ -382,11 +412,12 @@ export function createRuntime(): App {
   async function reopen() {
     if (reopening || shell.source !== 'camera' || shell.stage !== 'running') return;
     reopening = true;
+    const turn = watching;
     try {
-      if (!video.srcObject && (CAMERA_LOST.includes(shell.camera) || (shell.camera === 'blocked' && (await permitted())))) {
+      if (!video.srcObject && (CAMERA_LOST.includes(shell.camera) || (shell.camera === 'blocked' && (await permitted()))) && turn === watching) {
         introduced = false; // it may well be pointing somewhere else now
         const { camera } = await openDevices({ video: true, audio: false });
-        await look(await camera, watching);
+        await look(await camera, turn);
       }
     } finally {
       reopening = false;
@@ -444,10 +475,12 @@ export function createRuntime(): App {
 
   /**
    * As soon as there's a face: calibrate someone new, and just centre someone who has been here before.
-   * Both begin by waiting for the head to be still. Not on the landing page, where someone may only be reading.
+   * Both begin by waiting for the head to be still.
    */
   function introduce() {
-    if (introduced || replay || live.view().ui.screen === 'home') return;
+    const { screen, calibrated } = live.view().ui;
+    // Someone new is left to read the landing page. Anyone else needs to be able to point at it.
+    if (introduced || replay || (screen === 'home' && !calibrated)) return;
     introduced = true;
     if (live.view().ui.settings.pointer !== 'head') return;
     byItself = true;
@@ -550,6 +583,8 @@ export function createRuntime(): App {
   let capturing: ReturnType<typeof setTimeout> | undefined;
 
   function toggleRecording(guided = false) {
+    // What it asks people to point at are cells of this grid.
+    if (guided && !recording) feed({ k: 'command', t: now(), command: { id: 'grid', arg: '16', via: 'key' } });
     if (recording) {
       clearTimeout(capturing);
       const at = new Date();
@@ -610,25 +645,32 @@ export function createRuntime(): App {
   function stopReplay() {
     if (!replay) return;
     const { then } = replay;
+    const was = engine.view().ui.screen;
+    openSince = null;
     replay.stop();
     replay = null;
     engine = live;
     heldUi = engine.view().ui;
     setShell({ replaying: false, ...then });
-    feed({ k: 'layout', t: now(), layout });
+    // What was measured meanwhile was the recording's screen. If that isn't this one, the real one will be reported.
+    if (live.view().ui.screen === was) feed({ k: 'layout', t: now(), layout });
+    if (live.view().ui.screen === 'home') welcomeBack();
   }
 
   // ================================================================ measuring
 
   const stats = createStats();
 
-  // Someone who has been here before has already allowed the camera and shown us how they move. Asking
-  // them to click a button would be asking for the one thing they may not be able to do, so from the
-  // start they can choose one with their head.
-  if (calibration && shown === 'home') {
+  /**
+   * Someone who has been here before has already allowed the camera and shown us how they move. Asking them
+   * to click a button would be asking for the one thing they may not be able to do, so from the moment they
+   * reach the landing page they can choose one with their head.
+   */
+  function welcomeBack() {
+    if (!calibration || shell.stage !== 'welcome') return;
     permitted().then(
       (yes) => {
-        if (!yes || shell.stage !== 'welcome') return;
+        if (!yes || replay || shell.stage !== 'welcome') return;
         setShell({ stage: 'running', source: 'camera' });
         void startCamera();
         keepAwake();
@@ -636,6 +678,7 @@ export function createRuntime(): App {
       () => {},
     );
   }
+  if (shown === 'home') welcomeBack();
 
   const app: App = {
     view: () => engine.view(),

@@ -80,10 +80,11 @@ export function Coach() {
 
 export function ReplayMarker({ floating = false }: { floating?: boolean }) {
   const { app } = useTessel();
+  const handsFree = useShell((shell) => shell.camera === 'live');
   return (
     <button type="button" className="replay" data-floating={floating || undefined} onClick={() => app.stopReplay()}>
       <strong>REPLAY</strong>
-      <span>Click to stop</span>
+      <span>{handsFree ? 'Say “stop”, or hold your mouth open' : 'Click to stop'}</span>
     </button>
   );
 }

@@ -124,10 +124,16 @@ const CENTRE: SettlerOptions = { minWait: 600, stillFor: 700, spread: 1.4, timeo
 const CORNER: SettlerOptions = { minWait: 500, stillFor: 450, spread: 1.4, timeout: 4000 };
 /** Someone who turns slowly and is still on their way gets this much longer, but never more than that. */
 const STILL_GOING = { within: 700, gained: 1, most: 8000 };
+/** Someone who hasn't set off yet may still be reading, or deciding how to. */
+const SETTING_OFF_MS = 6500;
+/** Having got there, they have to have gone no further for this long. A pause on the way isn't a corner. */
+const ARRIVED_MS = 450;
 /** Degrees towards a corner that show someone has set off for it. */
 const SET_OFF = 2.5;
-/** Edges are brought in a little, so reaching one isn't a stretch. */
+/** An opening is brought in a little, so reaching it isn't a stretch. */
 const EASE = 0.9;
+/** The edges of the screen are where the corners were. Any nearer and the pointer feels twitchy. */
+const REACH = 1;
 const LIMITS = { across: [4, 35], along: [3, 25] } as const;
 
 const OPENINGS = 2;
@@ -169,7 +175,8 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
   let jaw = previous.jaw;
   let brow = previous.brow;
   let settler = createSettler(0, CENTRE);
-  const resting = { jaw: [] as number[], brow: [] as number[] };
+  let lips = previous.lips ?? 0;
+  const resting = { jaw: [] as number[], brow: [] as number[], lips: [] as number[] };
 
   const corners: { across: number; along: number }[] = [];
   let tries: { across: number; along: number }[] = [];
@@ -208,10 +215,12 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
   function centreStep(face: FaceSignals) {
     resting.jaw.push(face.jawOpen);
     resting.brow.push(face.browUp);
+    resting.lips.push(face.lips ?? 0);
     const pose = settler.push(clock, face.head);
     progress = settler.progress;
     if (!pose) return;
     neutral = pose;
+    lips = percentile(resting.lips, 0.5);
     // Keep the old opening, but never let resting and open run into each other.
     const restJaw = percentile(resting.jaw, 0.5);
     const restBrow = percentile(resting.brow, 0.5);
@@ -221,7 +230,7 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
     settler = createSettler(clock, CORNER);
   }
 
-  function cornerStep(face: FaceSignals) {
+  function cornerStep(face: FaceSignals, interrupted: boolean) {
     const corner = CORNERS[index];
     const towards = ({ yaw, pitch }: HeadAngles) => ({ across: yaw * corner.yaw, along: pitch * corner.pitch });
     tries.push(towards(anglesFrom(neutral, face.head)));
@@ -234,11 +243,13 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
       furthestOut = out;
       gainedAt = clock;
     }
+    // Nobody need hurry while the instructions are still being read out.
+    if (interrupted && furthestOut < SET_OFF) began = clock;
     const spent = clock - began;
-    const late = spent >= CORNER.timeout && (clock - gainedAt >= STILL_GOING.within || spent >= STILL_GOING.most);
+    const late = spent >= (furthestOut < SET_OFF ? SETTING_OFF_MS : CORNER.timeout) && (clock - gainedAt >= STILL_GOING.within || spent >= STILL_GOING.most);
     // On the way from one corner to the next the head is already well out to one side, so it has to be on
     // the right side of neutral both ways before it counts as having arrived.
-    const arrived = now.across > -1 && now.along > -1 && out >= SET_OFF;
+    const arrived = now.across > -1 && now.along > -1 && out >= SET_OFF && clock - gainedAt >= ARRIVED_MS;
     progress = arrived ? settler.progress : 0;
     if (!late && !(still && arrived)) return;
 
@@ -335,7 +346,7 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
   }
 
   function range(): HeadRange {
-    const mean = (a: number, b: number) => (EASE * (a + b)) / 2;
+    const mean = (a: number, b: number) => (REACH * (a + b)) / 2;
     const limit = (value: number, [least, most]: readonly [number, number]) => Math.min(most, Math.max(least, value));
     const [tl, tr, br, bl] = corners;
     return {
@@ -361,7 +372,7 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
       if (!face.tracked) return;
       clock += elapsed;
       if (step === 'centre') centreStep(face);
-      else if (step === 'corners') cornerStep(face);
+      else if (step === 'corners') cornerStep(face, interrupted);
       else if (step === 'gesture') gestureStep(face);
       else if (step === 'speech') speechStep(face, voice, elapsed, interrupted);
     },
@@ -387,7 +398,7 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
       return step === 'centre' ? null : neutral;
     },
     result() {
-      return step === 'done' ? { neutral, range: range(), jaw, brow, tip } : null;
+      return step === 'done' ? { neutral, range: range(), jaw, brow, lips, tip } : null;
     },
   };
 }

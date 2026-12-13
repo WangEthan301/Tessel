@@ -17,10 +17,12 @@ export function createCursor(element: HTMLElement, app: App) {
 
   return {
     frame() {
-      const { pointer, dwell } = app.view();
+      const { pointer, dwell, doc } = app.view();
       const { target, status } = pointer;
       const at = app.pointer();
-      const hidden = status === 'none' || target.kind === 'cell' || app.ui().screen === 'calibration';
+      // On the tile the outlined cell is enough to go by, unless there are reflections that look just like it.
+      const marked = target.kind === 'cell' && doc.symmetry === 'off';
+      const hidden = status === 'none' || marked || app.ui().screen === 'calibration';
       const state = hidden ? 'hidden' : status;
       if (element.dataset.state !== state) element.dataset.state = state;
       element.toggleAttribute('data-pen', app.ui().penDown);

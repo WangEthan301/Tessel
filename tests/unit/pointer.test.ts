@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { createFraming } from '../../src/core/head/framing';
 import { createLeapGuard } from '../../src/core/head/leapGuard';
 import { createPointerMap } from '../../src/core/head/mapper';
+import { createMouthTip } from '../../src/core/head/mouthTip';
 import { createOneEuro } from '../../src/core/head/oneEuro';
 import { DEFAULT_TUNING } from '../../src/core/settings';
 import { pickTarget, snapCell, snapControl } from '../../src/core/target/snap';
@@ -39,6 +40,34 @@ describe('smoothing', () => {
     expect(f.filter(50, 133, DEFAULT_TUNING)).toBe(second);
     expect(f.filter(50, 120, DEFAULT_TUNING)).toBe(second);
     expect(f.filter(-20, 700, DEFAULT_TUNING)).toBe(-20);
+  });
+});
+
+describe('a head whose mouth opens', () => {
+  const none = { yaw: 0, pitch: 0 };
+  /** Feeds lips and measured angles through, frame by frame, as the engine does. */
+  function follow(frames: { lips: number; yaw?: number; pitch?: number }[], rest = 0) {
+    const tip = createMouthTip();
+    let from = none;
+    return frames.map(({ lips, yaw = 0, pitch = 0 }, i) => (from = tip.correct({ yaw, pitch }, { t: i * 33, lips, rest, tip: none, from, busy: false })));
+  }
+
+  test('seems to tip back, and is not believed', () => {
+    const out = follow(Array.from({ length: 20 }, (_, i) => ({ lips: Math.min(0.12, i * 0.02), pitch: Math.min(3, i * 0.5) })));
+    for (const { pitch } of out) expect(Math.abs(pitch)).toBeLessThan(0.6);
+  });
+
+  test('is followed exactly while the lips are still, together or resting apart', () => {
+    for (const rest of [0, 0.1]) {
+      const out = follow(Array.from({ length: 40 }, (_, i) => ({ lips: rest + 0.004 * Math.sin(i), yaw: i / 3, pitch: i / 5 })), rest);
+      out.forEach(({ yaw, pitch }, i) => expect([yaw, pitch]).toEqual([expect.closeTo(i / 3, 6), expect.closeTo(i / 5, 6)]));
+    }
+  });
+
+  test('is followed when it goes further than a mouth could explain', () => {
+    const out = follow(Array.from({ length: 40 }, (_, i) => ({ lips: i % 6 < 3 ? 0.08 : 0.01, yaw: i / 2, pitch: -i / 4 })));
+    expect(out[39].yaw).toBeGreaterThan(18);
+    expect(out[39].pitch).toBeLessThan(-9);
   });
 });
 
@@ -82,7 +111,8 @@ describe('from head to screen', () => {
 
   test('straight ahead is the middle of the tile, and the ends of the range are the edges of the screen', () => {
     expect(map.toScreen({ yaw: 0, pitch: 0 })).toEqual({ x: tile.x + tile.w / 2, y: tile.y + tile.h / 2 });
-    expect(map.toScreen({ yaw: -15, pitch: 10 })).toEqual({ x: 0, y: 0 });
+    const near = map.toScreen({ yaw: -15, pitch: 10 });
+    expect([near.x, near.y].map(Math.round)).toEqual([0, 0]);
     const far = map.toScreen({ yaw: 15, pitch: -10 });
     expect(far.x).toBeCloseTo(1280, 6);
     expect(far.y).toBeCloseTo(720, 6);

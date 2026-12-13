@@ -28,17 +28,18 @@ describe('with the head still, the pointer stays within a cell or so of where it
   const pointing = (seed: number) => new Performer({ seed, ...FOOLED }).pointAt(at(8, 7)).wait(900);
 
   test.each([
-    ['opening the mouth to paint', (p: Performer) => p.openMouth(900).wait(900)],
-    ['opening it again and again', (p: Performer) => { for (let i = 0; i < 10; i++) p.openMouth(500).wait(600); return p; }],
-    ['opening it only a little', (p: Performer) => p.openMouth(1500, { level: 0.15 }).wait(900)],
-    ['opening it half way', (p: Performer) => p.openMouth(1500, { level: 0.45 }).wait(900)],
-    ['opening it slowly', (p: Performer) => p.openMouth(900, { rise: 900, fall: 700 }).wait(900)],
-    ['talking', (p: Performer) => p.say('and this is the part where I tell you how it all works').wait(900)],
-  ])('while %s', (_, act) => {
+    ['opening the mouth to paint', 1.2, (p: Performer) => p.openMouth(900).wait(900)],
+    ['opening it again and again', 1.3, (p: Performer) => { for (let i = 0; i < 10; i++) p.openMouth(500).wait(600); return p; }],
+    // Left part open it looks like a mouth that rests that way, and is slowly let go.
+    ['opening it only a little', 2, (p: Performer) => p.openMouth(1500, { level: 0.15 }).wait(900)],
+    ['opening it half way', 2, (p: Performer) => p.openMouth(1500, { level: 0.45 }).wait(900)],
+    ['opening it slowly', 1.5, (p: Performer) => p.openMouth(900, { rise: 900, fall: 700 }).wait(900)],
+    ['talking', 1.2, (p: Performer) => p.say('and this is the part where I tell you how it all works').wait(900)],
+  ])('while %s', (_, most, act) => {
     for (const seed of SEEDS) {
       const person = pointing(seed);
       const from = person.now;
-      expect(strays(act(person), from), `seed ${seed}`).toBeLessThan(1.5);
+      expect(strays(act(person), from), `seed ${seed}`).toBeLessThan(most);
     }
   });
 });
