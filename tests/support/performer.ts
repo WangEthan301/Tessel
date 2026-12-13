@@ -144,12 +144,13 @@ export class Performer {
   /**
    * Says something. The jaw opens a little before each syllable sounds, by up to `lead` ms, and the
    * recogniser's guesses arrive late. `breath` opens the mouth silently that long before speaking.
-   * `heard` is what the recogniser makes of it, if not the words themselves.
+   * `heard` is what the recogniser makes of it, if not the words themselves. A comma is a pause of `commas`
+   * ms that the recogniser doesn't take for the end.
    */
-  say(text: string, { lead = 110, breath = 0, heard = text, loud = this.o.voiceDb, jaw = this.o.speechJaw, pace = 1 } = {}): this {
+  say(text: string, { lead = 110, breath = 0, heard = text, loud = this.o.voiceDb, jaw = this.o.speechJaw, pace = 1, commas = 0 } = {}): this {
     const id = ++this.utterance;
     const words = text.split(/\s+/).filter(Boolean);
-    const guesses = heard.split(/\s+/).filter(Boolean);
+    const guesses = heard.replaceAll(',', '').split(/\s+/).filter(Boolean);
     if (breath) {
       this.jaw.push({ from: this.now, rise: 130, hold: breath, fall: 60, level: 0.35 + 0.35 * this.random() });
       this.now += breath + 60;
@@ -168,7 +169,7 @@ export class Performer {
       }
       const soFar = guesses.slice(0, Math.ceil(((w + 1) * guesses.length) / words.length)).join(' ');
       this.others.push({ k: 'speech', t: this.now + this.o.recogniserDelay, transcript: { utterance: id, texts: [soFar], final: false } });
-      this.now += (40 + 50 * this.random()) / pace;
+      this.now += (40 + 50 * this.random()) / pace + (word.endsWith(',') ? commas : 0);
     });
     this.others.push({ k: 'speech', t: this.now + this.o.finalDelay, transcript: { utterance: id, texts: [guesses.join(' ')], final: true } });
     return this;

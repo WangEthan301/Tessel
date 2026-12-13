@@ -11,11 +11,11 @@ export interface Run {
   docs: TileDoc[];
 }
 
-export function run(inputs: readonly EngineInput[], options: { doc?: TileDoc; settings?: SettingsPatch; calibration?: Calibration; each?: (view: EngineView, input: EngineInput) => void } = {}): Run {
+export function run(inputs: readonly EngineInput[], options: { doc?: TileDoc; settings?: SettingsPatch; calibration?: Calibration | null; each?: (view: EngineView, input: EngineInput) => void } = {}): Run {
   const engine = createEngine({
     doc: options.doc ?? createDoc('test'),
     settings: patchSettings(DEFAULT_SETTINGS, options.settings ?? {}),
-    calibration: options.calibration ?? DEFAULT_CALIBRATION,
+    calibration: options.calibration === undefined ? DEFAULT_CALIBRATION : options.calibration,
   });
   const effects: Run['effects'] = [];
   const docs: TileDoc[] = [];

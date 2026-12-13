@@ -20,6 +20,7 @@ import type {
   Cell,
   ColourId,
   CommandEvent,
+  CommandId,
   Cue,
   Effect,
   Engine,
@@ -45,6 +46,7 @@ import type {
   Transcript,
   Tuning,
   UiState,
+  Via,
 } from './types';
 import { createMatcher, type Matched, type MatchResult } from './voice/matcher';
 import { normalise } from './voice/text';
@@ -75,9 +77,31 @@ const SETTLED_WORDS_NO_MIC_MS = 400;
 const ASSUMED_SPEECH_MS = 700;
 /** No camera frames at all for this long means the camera has stopped, not just lost sight of the face. */
 const CAMERA_GONE_MS = 1000;
+/**
+ * One word on its own is often the start of a sentence: "Pause, let me explain". For anything that would be
+ * disruptive or has to be undone, wait this long for the rest of it.
+ */
+const DELIBERATE_MS = 550;
+/** Single words that can go ahead at once, because doing them by mistake hardly matters. */
+const HARMLESS: ReadonlySet<CommandId> = new Set<CommandId>(['colour', 'preview', 'repeat', 'print']);
+/**
+ * Recognising a command takes up to a second, and by then someone may already have opened their mouth to
+ * paint. These were meant for the line they are now drawing, so they are done first, underneath it.
+ */
+const BEFORE_THE_LINE: ReadonlySet<CommandId> = new Set<CommandId>(['colour', 'paint', 'eraser', 'swap', 'undo', 'redo', 'mirror', 'grid', 'repeat', 'print']);
+/** Choosing the system pointer by dwell or voice is undone if nothing moves it for this long. */
+const POINTER_TRIAL_MS = 6000;
+/** Recentring waits for a face, but not for ever. */
+const RECENTRE_GIVES_UP_MS = 8000;
+/** How fast the screen follows a head turned past its edge, in degrees a second, and how long it waits first. */
+const NUDGE_SPEED = 12;
+const NUDGE_AFTER_MS = 700;
 const CAPTION_MS = 5000;
 const NOTICE_MS = 4500;
-const RESUME_DWELL_MS = 2000;
+/** For leaving a pause or a calibration, where pressing by accident would be worse than waiting. */
+const CAREFUL_DWELL_MS = 2000;
+/** The least a mouth has to open from resting, as the camera measures it. */
+const SMALLEST_OPENING = 0.1;
 /** A cell this small, in degrees of head movement, is hard to hold. */
 const SMALL_CELL_DEG = 0.6;
 
@@ -98,10 +122,12 @@ type PenSource = 'gesture' | 'voice' | 'mouse';
 interface Stroke {
   source: PenSource;
   before: TileDoc;
-  /** Null for a flood fill, which happens once and then just waits for the mouth to close. */
-  colour: ColourId | null;
+  colour: ColourId;
+  /** Where a flood fill began. It happens once, and then just waits for the mouth to close. */
+  flood: Cell | null;
   touched: { cell: Cell; t: Ms }[];
   last: Cell | null;
+  began: Ms;
 }
 
 const labels = (commands: readonly Matched[]) => commands.map((c) => c.label).join(', ');
@@ -157,6 +183,11 @@ export function createEngine(options: EngineOptions): Engine {
   let trackedAt: Ms | null = null;
   let face: FaceSignals | null = null;
   let faceAt: Ms | null = null;
+  /** How far the screen has followed the head round, in degrees. See nudge(). */
+  let nudged: HeadAngles = { yaw: 0, pitch: 0 };
+  let beyondSince: Ms | null = null;
+  /** Set while the system pointer is on trial: nothing has moved it yet. */
+  let trialSince: Ms | null = null;
 
   // ---- paint, voice, dwell
   const gate = createPaintGate();
@@ -164,10 +195,13 @@ export function createEngine(options: EngineOptions): Engine {
   const dwell = createDwell();
   const matcher = createMatcher(() => settings.tuning);
   let gestureLevel = 0;
+  let jawLevel = 0;
   let levelAt: Ms | null = null;
   let dwelling: { key: string; progress: number } | null = null;
-  /** Set when the screen changes: whatever control ends up under the pointer has to be left before it can fire. */
+  /** Set when the screen is about to change under the pointer, until the new one has been laid out. */
   let landing = false;
+  /** True until the pointer has come down somewhere. Nobody chose whatever it lands on, so that has to be left first. */
+  let arriving = true;
 
   // ---- speech in progress
   let utterance = -1;
@@ -175,13 +209,19 @@ export function createEngine(options: EngineOptions): Engine {
   let finished = false;
   /** What this utterance has already done. The recogniser may go on adding to it. */
   let acted: Matched[] = [];
-  let actedWords = 0;
+  let actedText = '';
+  /** When the voice began that said what has been acted on. */
+  let actedFrom: Ms = 0;
+  /** Whether a command has ever been given by voice, so it can be relied on. */
+  let speaks = false;
   let pending: { texts: string[]; t: Ms } | null = null;
 
   // ---- calibration
   let calibrator: Calibrator | null = null;
   let calibrating: CalibrationProgress | null = null;
   let settler: Settler | null = null;
+  let settlingSince: Ms = 0;
+  let resting: FaceSignals[] = [];
 
   let effects: Effect[] = [];
   let name = designName(doc);
@@ -218,14 +258,14 @@ export function createEngine(options: EngineOptions): Engine {
         if (layout.tile) tileRect = layout.tile;
         rebuildMap();
         retarget();
-        if (landing && target.kind === 'control') dwell.lock(target.key);
+        if (landing) arriving = true;
         landing = false;
         break;
       case 'tick':
         break;
       case 'load':
-        finishStroke(null);
-        doc = input.doc;
+        putAway();
+        put(input.doc);
         history.clear();
         swapFrom = null;
         if (tool !== 'eraser') tool = 'paint';
@@ -239,6 +279,7 @@ export function createEngine(options: EngineOptions): Engine {
       case 'calibration':
         calibration = input.calibration;
         calibrated = true;
+        nudged = { yaw: 0, pitch: 0 };
         rebuildMap();
         break;
       case 'mask':
@@ -251,6 +292,14 @@ export function createEngine(options: EngineOptions): Engine {
         break;
     }
     if (face?.tracked && faceAt !== null && t - faceAt > CAMERA_GONE_MS) onFace({ ...face, tracked: false });
+    if (trialSince !== null && t - trialSince > POINTER_TRIAL_MS) {
+      changeSettings({ pointer: 'head' });
+      say('Nothing moved the pointer, so your head has it back');
+    }
+    if (settler && t - settlingSince > RECENTRE_GIVES_UP_MS) {
+      settled();
+      say('Your face was out of sight, so the centre hasn’t moved');
+    }
     actOnSettledWords();
     stepDwell();
     if (caption && t - caption.t > CAPTION_MS) caption = null;
@@ -268,14 +317,16 @@ export function createEngine(options: EngineOptions): Engine {
     if (settler && next.tracked) stepRecentre(next);
 
     if (next.tracked) {
-      const { rest, open } = settings.paintWith === 'eyebrows' ? { rest: calibration.brow.rest, open: calibration.brow.raised } : calibration.jaw;
-      const signal = settings.paintWith === 'eyebrows' ? next.browUp : next.jawOpen;
-      gestureLevel = (signal - rest) / Math.max(0.05, open - rest);
+      const { jaw, brow } = calibration;
+      const along = (signal: number, rest: number, full: number) => (signal - rest) / Math.max(0.05, full - rest);
+      jawLevel = along(next.jawOpen, jaw.rest, jaw.open);
+      gestureLevel = settings.paintWith === 'eyebrows' ? along(next.browUp, brow.rest, brow.raised) : jawLevel;
     }
 
     if (settings.pointer === 'head') {
       if (next.tracked) {
-        const angles = withoutTip(anglesFrom(calibration.neutral, next.head), next.jawOpen);
+        const turned = withoutTip(anglesFrom(calibration.neutral, next.head), next.jawOpen);
+        const angles = { yaw: turned.yaw - nudged.yaw, pitch: turned.pitch - nudged.pitch };
         rawPoint = map.toScreen(angles);
         recent.push({ t, ...angles });
         while (recent[0].t < t - SETTLE_MS) recent.shift();
@@ -285,11 +336,14 @@ export function createEngine(options: EngineOptions): Engine {
         };
         const away = map.reach({ yaw: current.a, pitch: current.b }) > settings.tuning.awayFactor;
         status = away ? 'away' : 'ok';
+        if (away) liftPen();
+        nudge();
         follow();
       } else if (trackedAt === null || t - trackedAt >= settings.tuning.lostMs) {
         if (status !== 'lost') {
           if (trackedAt !== null) cue('lost');
           status = 'lost';
+          liftPen();
         }
         retarget();
       }
@@ -299,6 +353,11 @@ export function createEngine(options: EngineOptions): Engine {
 
   function onPointer(x: number, y: number, down: boolean) {
     if (settings.pointer !== 'system') return;
+    if (trialSince !== null) {
+      // Something does move it, so the choice stands.
+      trialSince = null;
+      keepSettings();
+    }
     current = { a: x, b: y };
     rawPoint = { x, y };
     status = 'ok';
@@ -342,7 +401,32 @@ export function createEngine(options: EngineOptions): Engine {
     }
   }
 
+  /**
+   * If someone has shifted in their chair, one side of the screen can end up further round than they can
+   * turn, and with it the button that would put it right. Someone who speaks can say "recentre". For
+   * anyone else, turning gently past the opposite edge brings the whole screen along, the way a mouse
+   * is lifted and put down again. Not while they are choosing something at the edge.
+   */
+  function nudge() {
+    const { left, right, up, down } = calibration.range;
+    const { a, b } = steered();
+    const over = { yaw: Math.max(0, a - right) + Math.min(0, a + left), pitch: Math.max(0, b - up) + Math.min(0, b + down) };
+    const canAsk = speaks && settings.voice !== 'off' && micLive();
+    const busy = held !== null || stroke !== null || target.kind === 'control' || settler !== null || calibrator !== null;
+    if (canAsk || busy || status !== 'ok' || (over.yaw === 0 && over.pitch === 0)) {
+      beyondSince = null;
+      return;
+    }
+    beyondSince ??= t;
+    if (t - beyondSince < NUDGE_AFTER_MS) return;
+    const most = (NUDGE_SPEED * 33) / 1000;
+    const step = (by: number) => Math.max(-most, Math.min(most, by));
+    nudged = { yaw: nudged.yaw + step(over.yaw), pitch: nudged.pitch + step(over.pitch) };
+  }
+
   function locate(): Target {
+    // "Look at the dot" covers everything, and the pointer isn't to be trusted until it's done.
+    if (settler) return REST;
     if (status === 'lost' || status === 'none' || status === 'away') return REST;
     const found = pickTarget(point, layout, doc.size, target, settings.tuning);
     if (found.kind === 'cell' && mode() !== 'editor') return REST;
@@ -403,10 +487,11 @@ export function createEngine(options: EngineOptions): Engine {
       {
         t,
         level: gestureLevel,
+        ...(settings.paintWith === 'eyebrows' && { jaw: jawLevel }),
         voice: voice.state,
         micLive: micLive(),
         tracked: face?.tracked ?? false,
-        allowed: target.kind === 'cell' && mode() === 'editor' && !penDown && !mouseDown,
+        allowed: target.kind === 'cell' && mode() === 'editor' && !penDown && !mouseDown && !settler,
       },
       tuning,
     );
@@ -446,17 +531,17 @@ export function createEngine(options: EngineOptions): Engine {
       cancelSwap();
       return;
     }
-    stroke = { source, before: doc, colour: tool === 'eraser' ? doc.ground : colour, touched: [], last: null };
+    stroke = { source, before: doc, colour: tool === 'eraser' ? doc.ground : colour, flood: null, touched: [], last: null, began: t };
     cue('start');
     if (tool === 'fill') {
       doc = applyOp(doc, { op: 'flood', from: cell, colour });
-      stroke.colour = null;
+      stroke.flood = cell;
       tool = 'paint';
     } else paintTo(cell);
   }
 
   function paintTo(cell: Cell) {
-    if (!stroke || stroke.colour === null) return;
+    if (!stroke || stroke.flood !== null) return;
     const cells = stroke.last === null ? [cell] : cellsBetween(stroke.last, cell, doc.size);
     stroke.last = cell;
     for (const c of cells) stroke.touched.push({ cell: c, t });
@@ -468,7 +553,7 @@ export function createEngine(options: EngineOptions): Engine {
     if (!stroke) return;
     const { before, colour: used, touched } = stroke;
     stroke = null;
-    if (after !== null && used !== null && touched.some((c) => c.t > after)) {
+    if (after !== null && touched.some((c) => c.t > after)) {
       const keep = touched.filter((c) => c.t <= after).map((c) => c.cell);
       const trimmed = keep.length ? applyOp(before, { op: 'paint', cells: keep, colour: used }) : before;
       doc = { ...trimmed, rev: doc.rev + 1 };
@@ -477,10 +562,37 @@ export function createEngine(options: EngineOptions): Engine {
     record(before);
   }
 
+  /** Takes the line being drawn off the tile for a moment, so something can be done underneath it. */
+  function liftLine(line: Stroke) {
+    stroke = null;
+    doc = { ...line.before, rev: doc.rev + 1 };
+  }
+
+  /** Puts it back as if it had been drawn with whatever is chosen now, and carries on with it. */
+  function layLine(line: Stroke) {
+    if (swapFrom !== null) cancelSwap();
+    if (doc.size !== line.before.size) {
+      // The squares it was drawn on have gone, so it starts again from here.
+      if (target.kind === 'cell') beginStroke(line.source, target.cell);
+      return;
+    }
+    const shade = tool === 'eraser' ? doc.ground : colour;
+    stroke = { ...line, before: doc, colour: shade };
+    doc = applyOp(doc, line.flood === null ? { op: 'paint', cells: line.touched.map((c) => c.cell), colour: shade } : { op: 'flood', from: line.flood, colour: shade });
+  }
+
+  /** Lifts the voice pen when it would otherwise paint wherever the pointer happens to come back. */
+  function liftPen() {
+    if (!penDown) return;
+    finishStroke(null);
+    penDown = false;
+    say('Pen up');
+  }
+
   function undoStroke() {
     if (!stroke) return;
     doc = { ...stroke.before, rev: doc.rev + 1 };
-    if (stroke.colour === null) tool = 'fill'; // it was a fill that turned out to be speech, so fill is still wanted
+    if (stroke.flood !== null) tool = 'fill'; // it was a fill that turned out to be speech, so fill is still wanted
     stroke = null;
     cue('cancel');
   }
@@ -490,13 +602,35 @@ export function createEngine(options: EngineOptions): Engine {
     const same = before.size === doc.size && before.ground === doc.ground && before.repeat === doc.repeat && before.tileInches === doc.tileInches && before.cells.every((c, i) => c === doc.cells[i]);
     if (same) return;
     history.push(before);
-    effects.push({ e: 'save' });
+    save();
+  }
+
+  /** Carries the design itself, because by the time it's acted on another may have been opened. */
+  function save() {
+    effects.push({ e: 'save', doc });
   }
 
   function change(next: TileDoc) {
     const before = doc;
-    doc = next;
+    put(next);
     record(before);
+  }
+
+  /** Replaces the design. Cell numbers mean something else on another grid, so those are looked up afresh. */
+  function put(next: TileDoc) {
+    const resized = next.size !== doc.size;
+    doc = next;
+    if (!resized) return;
+    trail = [];
+    target = REST;
+    if (held) held = { ...held, target: locate() };
+    follow();
+  }
+
+  /** Before another design takes this one's place. */
+  function putAway() {
+    finishStroke(null);
+    penDown = false;
   }
 
   // ================================================================ speech
@@ -507,12 +641,14 @@ export function createEngine(options: EngineOptions): Engine {
 
   function onSpeech({ utterance: id, texts, final }: Transcript) {
     if (settings.voice === 'off') return;
-    if (id !== utterance) {
+    const { onset, lastLoud } = voice.state;
+    if (id === utterance) {
+      // More of the same utterance. If they paused and spoke again, that's when they began on the new part.
+      if (acted.length > 0 && onset !== null && onset > actedFrom) spokenFrom = onset;
+    } else {
       utterance = id;
       finished = false;
       acted = [];
-      actedWords = 0;
-      const { onset, lastLoud } = voice.state;
       spokenFrom = onset !== null && lastLoud !== null && t - lastLoud < 2000 ? onset : t - ASSUMED_SPEECH_MS;
     }
     pending = null;
@@ -533,9 +669,17 @@ export function createEngine(options: EngineOptions): Engine {
     const { lastLoud } = voice.state;
     const audible = micLive() && lastLoud !== null;
     if (t - pending.t < (audible ? SETTLED_WORDS_MS : SETTLED_WORDS_NO_MIC_MS)) return;
-    if (audible && t - lastLoud < settings.tuning.endpointMs) return;
+    const quietFor = audible ? t - lastLoud : t - pending.t;
+    if (quietFor < settings.tuning.endpointMs) return;
+    const early = (guesses: readonly string[]) => {
+      const result = matcher.early(guesses, mode());
+      if (result?.kind !== 'commands' || quietFor >= DELIBERATE_MS) return result;
+      const before = acted.length > 0 && guesses[0].startsWith(`${actedText} `) ? actedText.split(' ').length : 0;
+      const alone = guesses[0].split(' ').length - before === 1;
+      return alone && !HARMLESS.has(result.commands[result.commands.length - 1].id) ? null : result;
+    };
     const { texts } = pending;
-    if (understand(texts, (guesses) => matcher.early(guesses, mode()))) pending = null;
+    if (understand(texts, early)) pending = null;
   }
 
   /**
@@ -552,13 +696,15 @@ export function createEngine(options: EngineOptions): Engine {
         const more = all.slice(acted.length);
         if (more.length === 0) {
           caption = { t, heard: said[0], kind: 'command', label: labels(acted) };
-          actedWords = said[0].split(' ').length;
+          actedText = said[0];
           return true;
         }
         result = { kind: 'commands', commands: more, exact: true };
       } else {
         // It doesn't add up to a phrase as a whole, perhaps because the first part changed the screen.
-        const added = said.map((text) => text.split(' ').slice(actedWords).join(' '));
+        // Unless the recogniser has only changed its mind about how the sentence began: "the repeat".
+        if (said[0].endsWith(actedText)) return true;
+        const added = said.map((text) => text.split(' ').slice(actedText.split(' ').length).join(' '));
         if (!added[0]) return true; // the best guess has nothing new, whatever the others say
         fresh = added.filter(Boolean);
         result = recognise(fresh);
@@ -567,8 +713,10 @@ export function createEngine(options: EngineOptions): Engine {
     if (!result) return false;
     respond(said[0], result);
     if (result.kind === 'commands') {
+      speaks = true;
       acted = [...acted, ...result.commands];
-      actedWords = said[0].split(' ').length;
+      actedText = said[0];
+      actedFrom = spokenFrom;
       spokenFrom = t; // anything they add now, they began saying after this
     }
     return true;
@@ -598,7 +746,14 @@ export function createEngine(options: EngineOptions): Engine {
   }
 
   /** `from` is when the person started asking: for speech, some time before the words were recognised. */
-  function execute({ id, arg, via }: CommandEvent, from: Ms) {
+  function execute(command: CommandEvent, from: Ms) {
+    const line = stroke?.source === 'gesture' && from < stroke.began && BEFORE_THE_LINE.has(command.id) ? stroke : null;
+    if (line) liftLine(line);
+    carryOut(command, from);
+    if (line) layLine(line);
+  }
+
+  function carryOut({ id, arg, via }: CommandEvent, from: Ms) {
     const def: CommandDef | undefined = findCommand(id, id === 'swap' ? undefined : arg);
     if (!def || !def.modes.includes(mode())) return;
 
@@ -633,8 +788,8 @@ export function createEngine(options: EngineOptions): Engine {
         finishStroke(null);
         const next = id === 'undo' ? history.undo(doc) : history.redo(doc);
         if (next) {
-          doc = next;
-          effects.push({ e: 'save' });
+          put(next);
+          save();
         } else say(id === 'undo' ? 'Nothing to undo' : 'Nothing to redo');
         break;
       }
@@ -661,16 +816,15 @@ export function createEngine(options: EngineOptions): Engine {
       case 'mirror':
         finishStroke(null);
         doc = withSymmetry(doc, arg === 'next' ? nextSymmetry(doc.symmetry) : (arg as Symmetry));
-        effects.push({ e: 'save' });
+        save();
         break;
-      case 'grid': {
+      case 'grid':
         finishStroke(null);
         change(applyOp(doc, { op: 'resize', size: arg === 'next' ? nextSize(doc.size) : (Number(arg) as GridSize) }));
         if (settings.pointer === 'head' && tileRect && map.degreesPerCell(doc.size) < SMALL_CELL_DEG) {
           say('These cells are small for your range of movement');
         }
         break;
-      }
       case 'repeat':
         finishStroke(null);
         if (arg === 'next' && preview !== 'fabric') show('fabric');
@@ -683,6 +837,7 @@ export function createEngine(options: EngineOptions): Engine {
         show(arg as PreviewMode);
         break;
       case 'print':
+        finishStroke(null);
         change(withInches(doc, stepInches(doc.tileInches, arg === 'bigger' ? 1 : -1)));
         say(`One tile prints ${doc.tileInches} inches wide`);
         break;
@@ -709,16 +864,18 @@ export function createEngine(options: EngineOptions): Engine {
         } else leave();
         break;
       case 'open':
+        putAway();
         effects.push({ e: 'open', index: Number(arg) });
         break;
       case 'page':
         effects.push({ e: 'page', step: arg === 'next' ? 1 : -1 });
         break;
       case 'new':
+        putAway();
         effects.push({ e: 'new' });
         break;
       case 'save':
-        effects.push({ e: 'save' });
+        save();
         say('Saved');
         break;
       case 'export':
@@ -728,7 +885,11 @@ export function createEngine(options: EngineOptions): Engine {
 
       case 'recentre':
         if (settings.pointer === 'head') {
+          liftPen();
           settler = createSettler(t, { minWait: 350, stillFor: 450, spread: 1.2, timeout: 5000 });
+          settlingSince = t;
+          resting = [];
+          interrupt();
           effects.push({ e: 'announce', text: 'Look at the dot and hold still' });
         }
         break;
@@ -736,7 +897,7 @@ export function createEngine(options: EngineOptions): Engine {
         startCalibration();
         break;
       case 'set':
-        changeOption(arg ?? '');
+        changeOption(arg ?? '', via);
         break;
       case 'pause':
         finishStroke(null);
@@ -816,6 +977,10 @@ export function createEngine(options: EngineOptions): Engine {
   }
 
   function leave() {
+    if (calibrator) {
+      forgetSpeech();
+      say('Calibration stopped');
+    }
     const next = screen === 'calibration' ? returnTo : 'editor';
     calibrator = null;
     goTo(next);
@@ -846,7 +1011,7 @@ export function createEngine(options: EngineOptions): Engine {
 
   // ================================================================ settings
 
-  function changeOption(option: string) {
+  function changeOption(option: string, via: Via) {
     const step = option === 'dwell-faster' ? -DWELL_STEP_MS : DWELL_STEP_MS;
     const patches: Record<string, SettingsPatch> = {
       'paint-mouth': { paintWith: 'mouth' },
@@ -864,7 +1029,14 @@ export function createEngine(options: EngineOptions): Engine {
       'camera-on': { camera: true },
       'camera-off': { camera: false },
     };
-    if (patches[option]) changeSettings(patches[option]);
+    if (!patches[option]) return;
+    // Chosen by holding still or by voice, this may have been a slip, and from then on the head couldn't
+    // choose its way back. So it's only on trial until something is seen to move the system pointer.
+    if (option === 'pointer-system' && settings.pointer === 'head' && (via === 'dwell' || via === 'voice')) trialSince = t;
+    changeSettings(patches[option]);
+    if (option === 'paint-eyebrows' && calibration.brow.raised === DEFAULT_CALIBRATION.brow.raised) {
+      say('Choose Calibrate next, to fit this to your eyebrows');
+    }
   }
 
   function changeSettings(patch: SettingsPatch) {
@@ -884,10 +1056,17 @@ export function createEngine(options: EngineOptions): Engine {
       status = 'none';
       settler = null;
       target = REST;
+      arriving = true;
     }
     if (settings.paintWith !== before.paintWith) gate.cancel(t).forEach(onGate);
     rebuildMap();
-    effects.push({ e: 'settings', settings });
+    if (settings.pointer === 'head') trialSince = null;
+    keepSettings();
+  }
+
+  /** What to remember for next time. Until its trial is over, that doesn't include the system pointer. */
+  function keepSettings() {
+    effects.push({ e: 'settings', settings: trialSince === null ? settings : { ...settings, pointer: 'head' } });
   }
 
   // ================================================================ calibration
@@ -909,45 +1088,84 @@ export function createEngine(options: EngineOptions): Engine {
     const progress = calibrator.progress();
     if (progress.prompt !== calibrating?.prompt) effects.push({ e: 'announce', text: progress.prompt, speak: true });
     calibrating = progress;
+    if (calibrator.neutral && calibrator.neutral !== calibration.neutral) {
+      // From here on the pointer can be trusted, so Back can be chosen and isn't pressed by accident.
+      calibration = { ...calibration, neutral: calibrator.neutral };
+      startAfresh();
+    }
     const result = calibrator.result();
     if (!result) return;
     calibrator = null;
     calibration = result;
     calibrated = true;
     recalibrated();
+    forgetSpeech();
     goTo('editor');
     const tooSmall = tileRect && map.degreesPerCell(doc.size) < SMALL_CELL_DEG;
     say(tooSmall ? 'All set. A smaller grid will be easier to point at' : 'All set');
   }
 
+  /** The colours asked for during calibration may still be on their way. They weren't commands. */
+  function forgetSpeech() {
+    pending = null;
+    finished = true;
+  }
+
   function stepRecentre(next: FaceSignals) {
+    resting.push(next);
     const neutral = settler?.push(t, next.head);
     if (!neutral) return;
-    settler = null;
-    calibration = { ...calibration, neutral };
+    // Faces tire through the day as well as necks. However the mouth and eyebrows rest now is the new "closed".
+    const { jaw, brow } = calibration;
+    const usual = (pick: (f: FaceSignals) => number) => resting.map(pick).sort((a, b) => a - b)[Math.floor(resting.length / 2)];
+    const jawRest = Math.min(usual((f) => f.jawOpen), jaw.open - SMALLEST_OPENING);
+    const browRest = Math.min(usual((f) => f.browUp), brow.raised - SMALLEST_OPENING);
+    calibration = { ...calibration, neutral, jaw: { ...jaw, rest: jawRest, speech: Math.max(jawRest, jaw.speech) }, brow: { ...brow, rest: browRest } };
     recalibrated();
+    settled();
     say('Centred');
   }
 
+  /** Recentring is over, whichever way it went. */
+  function settled() {
+    settler = null;
+    arriving = true;
+    retarget();
+  }
+
   function recalibrated() {
+    startAfresh();
+    effects.push({ e: 'calibrated', calibration });
+  }
+
+  function startAfresh() {
     rebuildMap();
     filterA.reset();
     filterB.reset();
     offset = { a: 0, b: 0 };
     fadeSince = null;
-    effects.push({ e: 'calibrated', calibration });
+    nudged = { yaw: 0, pitch: 0 };
   }
 
   // ================================================================ dwell
 
   function stepDwell() {
-    const on = target.kind === 'control' && !stroke && !held && status === 'ok' ? target : null;
+    if (arriving && status === 'ok' && !settler) {
+      arriving = false;
+      if (target.kind === 'control') dwell.lock(target.key);
+    }
+    // The voice pen stays down while the pointer is elsewhere, and must not stop someone reaching a button.
+    const busy = (stroke !== null && stroke.source !== 'voice') || held !== null;
+    // Calibrating starts because the pointer is off, so until the new centre is known it could be resting on Back.
+    const guessing = calibrator !== null && calibrator.neutral === null;
+    const on = target.kind === 'control' && !busy && !guessing && status === 'ok' ? target : null;
     const def = on ? findCommand(on.id, on.arg) : undefined;
-    const ms = paused ? RESUME_DWELL_MS : settings.dwellMs;
+    const ms = paused || calibrator ? CAREFUL_DWELL_MS : settings.dwellMs;
     const result = dwell.update(t, on && def ? { key: on.key, repeats: def.repeats } : null, ms);
     dwelling = result ? { key: result.key, progress: result.progress } : null;
     if (result?.fired && on) {
       cue('dwell');
+      liftPen();
       execute({ id: on.id, arg: on.arg, via: 'dwell' }, t);
     }
   }

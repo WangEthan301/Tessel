@@ -330,7 +330,7 @@ export type Effect =
   | { e: 'cue'; cue: Cue }
   /** For the live region. `speak` also reads it aloud, used by calibration. */
   | { e: 'announce'; text: string; speak?: boolean }
-  | { e: 'save' }
+  | { e: 'save'; doc: TileDoc }
   | { e: 'export' }
   | { e: 'new' }
   /** 1-based position on the gallery page that is showing. */

@@ -35,6 +35,21 @@ export function snapControl(p: Point, controls: readonly ControlRect[], previous
   return under && within(p, under.rect, -grow) ? under : before;
 }
 
+/**
+ * A pointer pushed against the edge of the window goes no further, which makes the edge the easiest place
+ * of all to hit. So a control this close to it, as a share of the window, reaches all the way.
+ */
+const EDGE = 0.04;
+
+function toEdge(rect: Rect, { width, height }: Layout): Rect {
+  const near = EDGE * Math.min(width, height);
+  const left = rect.x <= near ? 0 : rect.x;
+  const top = rect.y <= near ? 0 : rect.y;
+  const right = rect.x + rect.w >= width - near ? width : rect.x + rect.w;
+  const bottom = rect.y + rect.h >= height - near ? height : rect.y + rect.h;
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
 export function pickTarget(
   p: Point,
   layout: Layout,
@@ -42,7 +57,8 @@ export function pickTarget(
   previous: Target,
   tuning: Pick<Tuning, 'cellHysteresis' | 'tileMargin' | 'controlGrow'>,
 ): Target {
-  const control = snapControl(p, layout.controls, previous.kind === 'control' ? previous.key : null, tuning.controlGrow);
+  const controls = layout.controls.map((c) => ({ ...c, rect: toEdge(c.rect, layout) }));
+  const control = snapControl(p, controls, previous.kind === 'control' ? previous.key : null, tuning.controlGrow);
   if (control) return { kind: 'control', key: control.key, id: control.id, arg: control.arg };
   if (layout.tile) {
     // The grid may have changed size since.

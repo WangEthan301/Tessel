@@ -309,4 +309,22 @@ describe('speaking', () => {
     expect(survived.length).toBeLessThanOrEqual(12);
     expect(survived.filter(({ lead, breath, shut }) => !(shut && breath > 400 && lead > 100))).toEqual([]);
   });
+
+  test('answering someone who was talking a moment ago leaves a stroke less than one time in a hundred', () => {
+    let said = 0;
+    let survived = 0;
+    for (let session = 0; session < 100; session++) {
+      const random = mulberry32(3000 + session);
+      const scene = new Scene(170_000);
+      let at = 1000;
+      for (; at < 155_000; said++) {
+        const until = at + 1500 + 3500 * random();
+        for (; at < until; at += 240) scene.speak(at, at + 190, VOICE_DB - 4 * random());
+        at = utter(scene, at + 100 + 1400 * random(), random).end + 300;
+      }
+      survived += scene.play({ random }).filter((event) => event.type === 'end').length;
+    }
+    expect(said).toBeGreaterThan(1500);
+    expect(survived / said).toBeLessThan(0.01);
+  });
 });

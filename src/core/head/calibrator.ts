@@ -52,6 +52,8 @@ export function createSettler(
 export interface Calibrator {
   face(t: Ms, face: FaceSignals, voice: VoiceState): void;
   progress(): CalibrationProgress;
+  /** How the head rests, as soon as that's known. */
+  readonly neutral: Quat | null;
   /** Null until it's finished. */
   result(): Calibration | null;
 }
@@ -266,6 +268,9 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
       };
       const dot = step === 'corners' ? CORNERS[index].dot : step === 'centre' || step === 'gesture' ? centre : null;
       return { step, index, progress: step === 'done' ? 1 : progress, prompt: prompts[step], dot };
+    },
+    get neutral() {
+      return step === 'centre' ? null : neutral;
     },
     result() {
       return step === 'done' ? { neutral, range: range(), jaw, brow, tip } : null;
