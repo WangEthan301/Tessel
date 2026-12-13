@@ -1,6 +1,7 @@
 import { commandKey, findCommand, parseSwapArg, type CommandDef, type Mode } from './commands';
 import { createCalibrator, createSettler, type Calibrator, type Settler } from './head/calibrator';
 import { createPointerMap, type PointerMap } from './head/mapper';
+import { createLeapGuard } from './head/leapGuard';
 import { createOneEuro } from './head/oneEuro';
 import { anglesFrom, type HeadAngles } from './head/rotationFit';
 import { cellsBetween } from './paint/line';
@@ -65,6 +66,21 @@ const LOOKBACK_MS = 80;
 const SETTLE_MS = 100;
 /** After the pointer has been held, any difference from the head's real direction fades over this long. */
 const FADE_MS = 250;
+/**
+ * A mouth that is moving seems to turn the head, and to the camera there is no telling that from the real
+ * thing. So while it moves the pointer stays where it is, unless the head goes further than a mouth could
+ * account for: this share of its range each way. Then it follows, that far behind, and catches up afterwards.
+ */
+const MOUTH_SLACK = { across: 0.25, along: 0.55 };
+/** The mouth counts as moving if it has changed by this much within this long: in openings, and in face widths. */
+const MOUTH_MS = 200;
+const MOUTH_MOVED = { jaw: 0.1, lips: 0.014 };
+/** By the time that shows, the head has already seemed to turn for this long. */
+const MOUTH_NOTICED_MS = 100;
+/** A mouth that stays open goes on looking like a turned head, so the pointer is let go very gently. */
+const OPEN_FADE_MS = 8000;
+/** Open at all, as opposed to at rest, on the person's own scale. */
+const AJAR = 0.08;
 /** How far back "where were you pointing when you started speaking" can reach. */
 const TRAIL_MS = 4000;
 /** Microphone silent this long means there isn't one. */
@@ -174,6 +190,11 @@ export function createEngine(options: EngineOptions): Engine {
   let recent: { t: Ms; yaw: number; pitch: number }[] = []; // the same, unfiltered
   let offset: Vector = { a: 0, b: 0 };
   let fadeSince: Ms | null = null; // null while painting, when the offset must not drift
+  let fadeMs = FADE_MS;
+  const leaps = createLeapGuard();
+  let mouth: { t: Ms; jaw: number; lips: number }[] = [];
+  /** The pointer is staying put because the mouth is moving. */
+  let anchored = false;
   let held: Sample | null = null;
   let trail: Sample[] = [];
   let point: Point = { x: 640, y: 360 };
@@ -321,6 +342,8 @@ export function createEngine(options: EngineOptions): Engine {
       const along = (signal: number, rest: number, full: number) => (signal - rest) / Math.max(0.05, full - rest);
       jawLevel = along(next.jawOpen, jaw.rest, jaw.open);
       gestureLevel = settings.paintWith === 'eyebrows' ? along(next.browUp, brow.rest, brow.raised) : jawLevel;
+      mouth.push({ t, jaw: jawLevel, lips: next.lips ?? 0 });
+      while (mouth[0].t < t - MOUTH_MS) mouth.shift();
     }
 
     if (settings.pointer === 'head') {
@@ -328,12 +351,17 @@ export function createEngine(options: EngineOptions): Engine {
         const turned = withoutTip(anglesFrom(calibration.neutral, next.head), next.jawOpen);
         const angles = { yaw: turned.yaw - nudged.yaw, pitch: turned.pitch - nudged.pitch };
         rawPoint = map.toScreen(angles);
-        recent.push({ t, ...angles });
-        while (recent[0].t < t - SETTLE_MS) recent.shift();
-        current = {
-          a: filterA.filter(angles.yaw, t, settings.tuning),
-          b: filterB.filter(angles.pitch, t, settings.tuning),
-        };
+        const before = steered();
+        const last = current;
+        if (leaps.believes(turned, t)) {
+          recent.push({ t, ...angles });
+          while (recent[0].t < t - SETTLE_MS) recent.shift();
+          current = {
+            a: filterA.filter(angles.yaw, t, settings.tuning),
+            b: filterB.filter(angles.pitch, t, settings.tuning),
+          };
+        }
+        stayWhileMouthMoves(before, last);
         const away = map.reach({ yaw: current.a, pitch: current.b }) > settings.tuning.awayFactor;
         status = away ? 'away' : 'ok';
         if (away) liftPen();
@@ -377,8 +405,47 @@ export function createEngine(options: EngineOptions): Engine {
 
   /** The head's direction with any leftover from holding the pointer added on. */
   function steered(): Vector {
-    const left = fadeSince === null ? 1 : Math.max(0, 1 - (t - fadeSince) / FADE_MS);
+    const left = fadeSince === null ? 1 : Math.max(0, 1 - (t - fadeSince) / fadeMs);
     return { a: current.a + offset.a * left, b: current.b + offset.b * left };
+  }
+
+  function fade(ms: Ms) {
+    fadeSince = t;
+    fadeMs = ms;
+  }
+
+  function letGo() {
+    fade(jawLevel >= AJAR ? OPEN_FADE_MS : FADE_MS);
+  }
+
+  function mouthMoving() {
+    const swing = (of: 'jaw' | 'lips') => Math.max(...mouth.map((m) => m[of])) - Math.min(...mouth.map((m) => m[of]));
+    return swing('jaw') >= MOUTH_MOVED.jaw || swing('lips') >= MOUTH_MOVED.lips;
+  }
+
+  /** `before` is where the pointer was a frame ago, and `last` where the head was. See MOUTH_SLACK. */
+  function stayWhileMouthMoves(before: Vector, last: Vector) {
+    if (held) {
+      anchored = false;
+      return;
+    }
+    if (!mouthMoving()) {
+      if (!anchored) return;
+      anchored = false;
+      // What's left while painting belongs to the line being drawn. See release().
+      if (gate.phase !== 'painting') letGo();
+      return;
+    }
+    const { left, right, up, down } = calibration.range;
+    const from = anchored ? before : (sampleAt(t - MOUTH_NOTICED_MS)?.at ?? before);
+    const stay = (was: number, is: number, slack: number) => is + Math.max(-slack, Math.min(slack, was - is));
+    // Already further off than that, from painting perhaps, is no reason to jump.
+    offset = {
+      a: stay(from.a, current.a, Math.max(MOUTH_SLACK.across * Math.min(left, right), Math.abs(before.a - last.a))) - current.a,
+      b: stay(from.b, current.b, Math.max(MOUTH_SLACK.along * Math.min(up, down), Math.abs(before.b - last.b))) - current.b,
+    };
+    fadeSince = null;
+    anchored = true;
   }
 
   function follow() {
@@ -451,7 +518,7 @@ export function createEngine(options: EngineOptions): Engine {
   /** Takes off what opening the mouth does to the head by itself. */
   function withoutTip({ yaw, pitch }: HeadAngles, jawOpen: number): HeadAngles {
     const { rest, open } = calibration.jaw;
-    const level = Math.min(1.5, Math.max(0, (jawOpen - rest) / Math.max(0.05, open - rest)));
+    const level = Math.min(1, Math.max(0, (jawOpen - rest) / Math.max(0.05, open - rest)));
     return { yaw: yaw - calibration.tip.yaw * level, pitch: pitch - calibration.tip.pitch * level };
   }
 
@@ -468,7 +535,8 @@ export function createEngine(options: EngineOptions): Engine {
       filterB.settleAt(current.b, at);
     }
     offset = { a: held.at.a - current.a, b: held.at.b - current.b };
-    fadeSince = gate.phase === 'painting' ? null : t;
+    if (gate.phase === 'painting') fadeSince = null;
+    else letGo();
     held = null;
     follow();
   }
@@ -497,7 +565,7 @@ export function createEngine(options: EngineOptions): Engine {
     );
     events.forEach(onGate);
     // However a stroke ends, what's left of the offset has to fade, or the pointer would stay off-target.
-    if (gate.phase !== 'painting' && !held && fadeSince === null) fadeSince = t;
+    if (gate.phase !== 'painting' && !held && !anchored && fadeSince === null) fade(FADE_MS);
   }
 
   function onGate(event: GateEvent) {
@@ -836,11 +904,18 @@ export function createEngine(options: EngineOptions): Engine {
       case 'preview':
         show(arg as PreviewMode);
         break;
-      case 'print':
+      case 'print': {
         finishStroke(null);
-        change(withInches(doc, stepInches(doc.tileInches, arg === 'bigger' ? 1 : -1)));
-        say(`One tile prints ${doc.tileInches} inches wide`);
+        const inches = stepInches(doc.tileInches, arg === 'bigger' ? 1 : -1);
+        // One tile by itself looks the same at any size, so show it as cloth, where the difference can be seen.
+        if (preview === 'tile') show('fabric');
+        if (inches === doc.tileInches) say(`${inches} inches is the ${arg === 'bigger' ? 'biggest' : 'smallest'} print`);
+        else {
+          change(withInches(doc, inches));
+          say(`One tile prints ${inches} inches wide`);
+        }
         break;
+      }
 
       case 'pen':
         if (arg === 'down') {
@@ -1050,6 +1125,8 @@ export function createEngine(options: EngineOptions): Engine {
       recent = [];
       offset = { a: 0, b: 0 };
       fadeSince = null;
+      anchored = false;
+      leaps.reset();
       filterA.reset();
       filterB.reset();
       current = settings.pointer === 'system' ? { a: point.x, b: point.y } : { a: 0, b: 0 };
@@ -1142,8 +1219,10 @@ export function createEngine(options: EngineOptions): Engine {
     rebuildMap();
     filterA.reset();
     filterB.reset();
+    leaps.reset();
     offset = { a: 0, b: 0 };
     fadeSince = null;
+    anchored = false;
     nudged = { yaw: 0, pitch: 0 };
   }
 

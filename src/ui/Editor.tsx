@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef, type ComponentType } from 'react';
 import type { App } from '../app/contract';
 import { TABS } from '../core/commands';
+import { stepInches } from '../core/tile/tile';
 import { Control } from './Control';
 import { Palette } from './Palette';
 import { Rail } from './Rail';
@@ -38,6 +39,14 @@ const Tile = memo(function Tile() {
   );
 });
 
+/** Says what it would change the size to, or that it can't go any further. */
+function PrintSize({ of }: { of: 'smaller' | 'bigger' }) {
+  const inches = useUi((ui) => ui.tileInches);
+  const next = stepInches(inches, of === 'bigger' ? 1 : -1);
+  const there = next === inches;
+  return <Control of={`print:${of}`} idle={there} detail={there ? `${inches} in now` : `to ${next} in`} />;
+}
+
 // Built separately, so the interface has to work whether or not it is there.
 const panels = import.meta.glob<{ DebugPanel: ComponentType<{ app: App }> }>('./debug/DebugPanel.tsx', { eager: true });
 const DebugPanel = Object.values(panels)[0]?.DebugPanel;
@@ -65,8 +74,8 @@ const Preview = memo(function Preview() {
           </div>
         ) : (
           <div ref={print} className="print">
-            <Control of="print:smaller" />
-            <Control of="print:bigger" />
+            <PrintSize of="smaller" />
+            <PrintSize of="bigger" />
           </div>
         )}
       </div>

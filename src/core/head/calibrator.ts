@@ -1,5 +1,5 @@
 import type { Calibration, CalibrationProgress, CalibrationStep, FaceSignals, HeadRange, Ms, PaintWith, Point, Quat, VoiceState } from '../types';
-import { angleBetween, anglesFrom, medianPose, type HeadAngles } from './rotationFit';
+import { anglesFrom, medianPose, turnBetween, type HeadAngles } from './rotationFit';
 
 /**
  * Learns how this person moves: how their head rests, how far it turns comfortably each way, and what
@@ -13,15 +13,48 @@ export interface Settler {
   /** Give it every pose. Returns one to use once the head has been still for long enough. */
   push(t: Ms, head: Quat): Quat | null;
   readonly progress: number;
+  /** Where the head is now, as near as can be told with the glitches left out. */
+  readonly pose: Quat | null;
 }
 
-export function createSettler(
-  start: Ms,
-  { minWait, stillFor, spread, timeout }: { minWait: Ms; stillFor: Ms; spread: number; timeout: Ms },
-): Settler {
+export interface SettlerOptions {
+  minWait: Ms;
+  stillFor: Ms;
+  /** Degrees. How close together the poses have to be. */
+  spread: number;
+  timeout: Ms;
+}
+
+/** A camera has its bad frames, so this share of them may be anywhere at all. */
+const GLITCHES = 0.2;
+/** A poor camera makes the stillest head look shaky, so by half time what counts as still is this much looser. */
+const LENIENT = 2.5;
+/**
+ * But a head that is going somewhere isn't still. Degrees, from the first half of the wait to the second, or
+ * this many times the wobble in each half, since a shaky picture makes the two halves differ by itself.
+ */
+const DRIFT = 0.9;
+const DRIFT_PER_WOBBLE = 1.4;
+
+export function createSettler(start: Ms, { minWait, stillFor, spread, timeout }: SettlerOptions): Settler {
   let still: { t: Ms; head: Quat }[] = [];
+  /** Still or not. If time runs out, the middle of all of it is a better guess than the latest few. */
+  let lately: typeof still = [];
   let last: Ms | null = null;
   let progress = 0;
+  let pose: Quat | null = null;
+
+  const middle = (of: typeof still) => medianPose(of.map((s) => s.head));
+  function steady(allowed: number) {
+    const at = middle(still);
+    const strays = still.filter((s) => turnBetween(s.head, at) > allowed).length;
+    if (strays > GLITCHES * still.length) return false;
+    if (still.length < 8) return true;
+    const halves = [still.slice(0, still.length >> 1), still.slice(still.length >> 1)];
+    const [from, to] = halves.map(middle);
+    const wobble = percentile([...halves[0].map((s) => turnBetween(s.head, from)), ...halves[1].map((s) => turnBetween(s.head, to))], 0.5);
+    return turnBetween(from, to) <= Math.max(DRIFT, DRIFT_PER_WOBBLE * wobble);
+  }
 
   return {
     push(t, head) {
@@ -29,22 +62,29 @@ export function createSettler(
         // The face was gone for a while. Start again, and don't count the time against them.
         start += t - last;
         still = [];
+        lately = [];
       }
       last = t;
       still.push({ t, head });
-      const middle = () => medianPose(still.map((s) => s.head));
-      while (still.length > 1) {
-        const pose = middle();
-        if (still.every((s) => angleBetween(s.head, pose) <= spread)) break;
-        still.shift();
-      }
+      lately.push({ t, head });
+      while (lately[0].t < t - Math.max(1000, stillFor)) lately.shift();
+      // There is nothing to gain from remembering more than this, and it would be slower to get over.
+      while (still.length > 2 && still[1].t <= t - stillFor) still.shift();
+      const waited = Math.min(1, (2 * (t - start)) / timeout);
+      const allowed = spread * (1 + (LENIENT - 1) * waited);
+      while (still.length > 1 && !steady(allowed)) still.shift();
+      // The later half, because a head that is just arriving has crept a little further since the earlier one.
+      pose = middle(still.slice(still.length >> 1));
       const held = t - still[0].t;
       progress = Math.min(1, held / stillFor);
-      if (held >= stillFor && t - start >= minWait) return middle();
-      return t - start >= timeout ? middle() : null;
+      if (held >= stillFor && t - start >= minWait) return middle(still);
+      return t - start >= timeout ? middle(lately) : null;
     },
     get progress() {
       return progress;
+    },
+    get pose() {
+      return pose;
     },
   };
 }
@@ -75,8 +115,10 @@ const CORNERS = [
   { dot: { x: 0.04, y: 0.96 }, yaw: -1, pitch: -1 },
 ];
 
-const CENTRE = { minWait: 600, stillFor: 800, spread: 1.2, timeout: 8000 };
-const CORNER = { minWait: 500, stillFor: 450, spread: 1.5, timeout: 6000 };
+const CENTRE: SettlerOptions = { minWait: 600, stillFor: 700, spread: 1.4, timeout: 4000 };
+const CORNER: SettlerOptions = { minWait: 500, stillFor: 450, spread: 1.4, timeout: 4000 };
+/** Someone who turns slowly and is still on their way gets this much longer, but never more than that. */
+const STILL_GOING = { within: 700, gained: 1, most: 8000 };
 /** Degrees towards a corner that show someone has set off for it. */
 const SET_OFF = 2.5;
 /** Edges are brought in a little, so reaching one isn't a stretch. */
@@ -87,7 +129,17 @@ const OPENINGS = 2;
 const OPENING_RISE = 0.12;
 const GESTURE_TIMEOUT = 9000;
 const SMALLEST_OPENING = 0.1;
-const LARGEST_TIP = 8;
+/** Once the mouth has closed for the last time, the head takes this long to come to rest again. */
+const COMING_TO_REST = 450;
+/**
+ * What opening the mouth does to the head is taken off again, for good, every time it opens. Learned wrongly
+ * it would throw the pointer about, which is far worse than leaving it alone. So it is believed only if the
+ * head came back to where it was before each opening, and each opening did the same. Degrees.
+ */
+const CAME_BACK = 1.2;
+const AGREES = 1.5;
+const FEWEST = 4;
+const TIP_LIMITS = { yaw: [-2.5, 2.5], pitch: [-4, 8] } as const;
 
 const SPEECH_ENOUGH = 700;
 const SPEECH_QUIET = 700;
@@ -112,10 +164,13 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
   const corners: { across: number; along: number }[] = [];
   let tries: { across: number; along: number }[] = [];
 
-  const peaks: number[] = [];
-  let peak: number | null = null;
-  const opened: { signal: number; yaw: number; pitch: number }[] = [];
+  const openings: { from: Ms; to: Ms; peak: number }[] = [];
+  let opening: { from: Ms; peak: number } | null = null;
+  const watched: ({ t: Ms; signal: number } & HeadAngles)[] = [];
   let tip = { yaw: 0, pitch: 0 };
+  /** The furthest towards the corner so far, and when they last got further. */
+  let furthestOut = 0;
+  let gainedAt: Ms = 0;
 
   const speaking: number[] = [];
   let spokeFor: Ms = 0;
@@ -156,22 +211,30 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
   function cornerStep(face: FaceSignals) {
     const corner = CORNERS[index];
     const towards = ({ yaw, pitch }: HeadAngles) => ({ across: yaw * corner.yaw, along: pitch * corner.pitch });
-    const now = towards(anglesFrom(neutral, face.head));
-    tries.push(now);
+    tries.push(towards(anglesFrom(neutral, face.head)));
 
-    const pose = settler.push(clock, face.head);
-    const late = clock - began >= CORNER.timeout;
+    // It gives a pose when time is up as well, which is not the same as being still.
+    const still = settler.push(clock, face.head) !== null && settler.progress === 1;
+    const now = towards(anglesFrom(neutral, settler.pose ?? face.head));
+    const out = (now.across + now.along) / Math.SQRT2;
+    if (out > furthestOut + STILL_GOING.gained) {
+      furthestOut = out;
+      gainedAt = clock;
+    }
+    const spent = clock - began;
+    const late = spent >= CORNER.timeout && (clock - gainedAt >= STILL_GOING.within || spent >= STILL_GOING.most);
     // On the way from one corner to the next the head is already well out to one side, so it has to be on
     // the right side of neutral both ways before it counts as having arrived.
-    const arrived = now.across > -1 && now.along > -1 && (now.across + now.along) / Math.SQRT2 >= SET_OFF;
+    const arrived = now.across > -1 && now.along > -1 && out >= SET_OFF;
     progress = arrived ? settler.progress : 0;
-    if (!late && !(pose && arrived)) return;
+    if (!late && !(still && arrived)) return;
 
     // Out of time: use how far they got, short of the very furthest, which could just be a shake.
     const furthest = (way: 'across' | 'along') => percentile(tries.map((a) => a[way]), 0.9);
-    corners.push(late || !pose ? { across: furthest('across'), along: furthest('along') } : towards(anglesFrom(neutral, pose)));
+    corners.push(still && arrived ? now : { across: furthest('across'), along: furthest('along') });
     tries = [];
-    began = clock;
+    furthestOut = 0;
+    gainedAt = began = clock;
     settler = createSettler(clock, CORNER);
     progress = 0;
     if (++index === CORNERS.length) go('gesture');
@@ -180,45 +243,58 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
   function gestureStep(face: FaceSignals) {
     const signal = eyebrows ? face.browUp : face.jawOpen;
     const rest = eyebrows ? brow.rest : jaw.rest;
-    // During the first opening they may still be turning back from the last corner.
-    if (!eyebrows && peaks.length > 0) opened.push({ signal, ...anglesFrom(neutral, face.head) });
-    if (peak === null) {
-      if (signal >= rest + OPENING_RISE) peak = signal;
+    watched.push({ t: clock, signal, ...anglesFrom(neutral, face.head) });
+    if (opening === null) {
+      if (openings.length < OPENINGS && signal >= rest + OPENING_RISE) opening = { from: clock, peak: signal };
     } else {
-      peak = Math.max(peak, signal);
-      if (signal <= rest + 0.4 * (peak - rest)) {
-        peaks.push(peak);
-        peak = null;
-        index = Math.min(peaks.length, OPENINGS - 1);
+      opening.peak = Math.max(opening.peak, signal);
+      if (signal <= rest + 0.4 * (opening.peak - rest)) {
+        openings.push({ ...opening, to: clock });
+        opening = null;
+        index = Math.min(openings.length, OPENINGS - 1);
       }
     }
-    progress = (peaks.length + (peak === null ? 0 : 0.5)) / OPENINGS;
-    if (peaks.length < OPENINGS && clock - began < GESTURE_TIMEOUT) return;
+    progress = (openings.length + (opening === null ? 0 : 0.5)) / OPENINGS;
+    const finished = openings.length === OPENINGS && clock - openings[OPENINGS - 1].to >= COMING_TO_REST;
+    if (!finished && clock - began < GESTURE_TIMEOUT) return;
 
-    if (peaks.length > 0) {
-      const mean = peaks.reduce((sum, p) => sum + p, 0) / peaks.length;
+    if (openings.length > 0) {
+      const mean = openings.reduce((sum, o) => sum + o.peak, 0) / openings.length;
       const open = rest + Math.max(SMALLEST_OPENING, EASE * (mean - rest));
       if (eyebrows) brow = { rest, raised: open };
       else {
         jaw = { ...jaw, open };
-        tip = { yaw: tipping('yaw'), pitch: tipping('pitch') };
+        tip = tipping();
       }
     }
     go('speech');
   }
 
-  /**
-   * How far the head turned for a full opening: the slope of the best straight line through every moment
-   * of the second one. Anyone who looked around instead of at the dot gives nonsense, so it's kept within reason.
-   */
-  function tipping(way: 'yaw' | 'pitch') {
-    const mean = (pick: (o: (typeof opened)[number]) => number) => opened.reduce((sum, o) => sum + pick(o), 0) / opened.length;
-    const signal = mean((o) => o.signal);
-    const angle = mean((o) => o[way]);
-    const spread = opened.reduce((sum, o) => sum + (o.signal - signal) ** 2, 0);
-    if (!(spread > 0)) return 0; // no second opening to learn from
-    const slope = opened.reduce((sum, o) => sum + (o.signal - signal) * (o[way] - angle), 0) / spread;
-    return Math.max(-LARGEST_TIP, Math.min(LARGEST_TIP, slope * (jaw.open - jaw.rest)));
+  /** How far the head turns by itself for a full opening. Nothing at all, unless both openings say the same. */
+  function tipping(): HeadAngles {
+    const none = { yaw: 0, pitch: 0 };
+    const told: HeadAngles[] = [];
+    for (const { from, to, peak } of openings) {
+      const wide = jaw.rest + 0.75 * (peak - jaw.rest);
+      const before = watched.filter((w) => w.t >= from - 500 && w.t <= from - 100);
+      const during = watched.filter((w) => w.t >= from && w.t <= to && w.signal >= wide);
+      const after = watched.filter((w) => w.t >= to + 130 && w.t <= to + COMING_TO_REST);
+      if (Math.min(before.length, during.length, after.length) < FEWEST) return none;
+      const usual = (of: typeof watched, way: 'yaw' | 'pitch') => percentile(of.map((w) => w[way]), 0.5);
+      const level = (percentile(during.map((w) => w.signal), 0.5) - jaw.rest) / (jaw.open - jaw.rest);
+      const turned = (way: 'yaw' | 'pitch') => {
+        if (Math.abs(usual(before, way) - usual(after, way)) > CAME_BACK) return null;
+        return (usual(during, way) - (usual(before, way) + usual(after, way)) / 2) / level;
+      };
+      const [yaw, pitch] = [turned('yaw'), turned('pitch')];
+      if (yaw === null || pitch === null) return none;
+      told.push({ yaw, pitch });
+    }
+    if (told.length < OPENINGS) return none;
+    const [a, b] = told;
+    if (Math.abs(a.yaw - b.yaw) > AGREES || Math.abs(a.pitch - b.pitch) > AGREES) return none;
+    const within = (value: number, [least, most]: readonly [number, number]) => Math.min(most, Math.max(least, value));
+    return { yaw: within((a.yaw + b.yaw) / 2, TIP_LIMITS.yaw), pitch: within((a.pitch + b.pitch) / 2, TIP_LIMITS.pitch) };
   }
 
   function speechStep(face: FaceSignals, voice: VoiceState, elapsed: Ms) {
@@ -260,9 +336,9 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
     },
     progress() {
       const prompts: Record<CalibrationStep, string> = {
-        centre: 'Look at the dot and hold still',
-        corners: index === 0 ? 'Point your nose at each corner, as far as is comfortable' : 'And the next corner',
-        gesture: eyebrows ? 'Look at the dot. Raise your eyebrows, then relax. Twice' : 'Look at the dot. Open your mouth, then close it. Twice',
+        centre: 'Point your nose at the dot and hold still',
+        corners: index === 0 ? 'Turn your head to each corner, as far as is comfortable' : 'And the next corner',
+        gesture: eyebrows ? 'Face the dot. Raise your eyebrows, then relax. Twice' : 'Face the dot. Open your mouth, then close it. Twice',
         speech: 'Say teal, coral, navy',
         done: 'Ready',
       };

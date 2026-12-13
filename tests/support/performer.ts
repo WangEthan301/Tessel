@@ -24,6 +24,11 @@ export interface PerformerOptions {
   angleNoise?: number;
   /** How far the head tips back when the mouth is comfortably open, in degrees. Real people do this. */
   tilt?: number;
+  /**
+   * How far the head seems to tip back, in degrees, as the mouth opens, without moving at all. Most of it comes
+   * as the lips part. Measured with the real face model: about 4 for someone whose range is 10 each way.
+   */
+  flinch?: number;
   /** Some conditions shake the head at a steady rhythm. */
   tremor?: { hz: number; degrees: number };
   fps?: number;
@@ -80,7 +85,7 @@ export class Performer {
 
   constructor(options: PerformerOptions = {}) {
     this.o = {
-      layout: EDITOR, size: 16, calibration: DEFAULT_CALIBRATION, seed: 1, angleNoise: 0.25, tilt: 3, fps: 30, cameraDelay: 80, micDelay: 20, compare: false,
+      layout: EDITOR, size: 16, calibration: DEFAULT_CALIBRATION, seed: 1, angleNoise: 0.25, tilt: 3, flinch: 0, fps: 30, cameraDelay: 80, micDelay: 20, compare: false,
       recogniserDelay: 240, finalDelay: 650, mic: true, roomDb: -62, voiceDb: -28, speechJaw: 0.6, ...options,
     };
     this.random = mulberry32(this.o.seed);
@@ -212,8 +217,9 @@ export class Performer {
 
   /** Everything the engine would have received, in order of arrival, up to a second after the last action. */
   inputs(): EngineInput[] {
-    const { calibration, fps, cameraDelay, micDelay, mic, tilt, tremor, angleNoise, roomDb } = this.o;
+    const { calibration, fps, cameraDelay, micDelay, mic, tilt, flinch, tremor, angleNoise, roomDb } = this.o;
     const out: EngineInput[] = [...this.others];
+    const lipNoise = mulberry32(this.o.seed + 1000);
     const end = Math.max(this.now, ...this.others.map((i) => i.t)) + 1000;
 
     for (let at = 0; at < end; at += 1000 / fps) {
@@ -229,9 +235,10 @@ export class Performer {
         t: captured + cameraDelay,
         face: {
           tracked,
-          head: poseAt(calibration.neutral, yaw + angleNoise * this.normal() + shake, pitch + tilt * open + angleNoise * this.normal() + shake * 0.6),
+          head: poseAt(calibration.neutral, yaw + angleNoise * this.normal() + shake, pitch + tilt * open + flinch * (1 - Math.exp(-open / 0.15)) + angleNoise * this.normal() + shake * 0.6),
           jawOpen: calibration.jaw.rest + open * (calibration.jaw.open - calibration.jaw.rest) + 0.006 * this.normal(),
           browUp: calibration.brow.rest + raised * (calibration.brow.raised - calibration.brow.rest) + 0.01 * this.normal(),
+          lips: 0.002 + 0.13 * open + 0.004 * (lipNoise() - 0.5),
           capturedAt: captured,
           // The matrix follows the jawline as well as the head. The nose follows the whole body.
           ...(this.o.compare && {

@@ -246,7 +246,7 @@ await check('starting: a demo that will not load says so, and a mouse can be swa
 const been = (page) =>
   page.addInitScript(() => {
     localStorage.setItem(
-      'tessel.calibration',
+      'tessel.calibration.2',
       JSON.stringify({ neutral: [1, 0, 0, 0], range: { left: 15, right: 15, up: 10, down: 10 }, jaw: { rest: 0.02, open: 0.5, speech: 0.2 }, brow: { rest: 0.02, raised: 0.5 }, tip: { yaw: 0, pitch: 0 } }),
     );
   });

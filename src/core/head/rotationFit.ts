@@ -1,12 +1,16 @@
 import type { Quat } from '../types';
 
 /**
- * Head rotation from the face landmarks that stay still when the jaw moves.
+ * Head rotation from the face landmarks furthest from the jaw.
  *
- * The face model ships its own head-pose matrix, but that is partly fitted to the jawline, so opening
- * the mouth tilts it by several degrees, which is several cells, at the exact moment painting
- * starts. Fitting only the nose bridge, eye corners, temples and cheekbones avoids that. The same
- * goes for the eyebrow gesture, which is why the forehead counts for very little.
+ * The face model ships its own head-pose matrix, but that is partly fitted to the jawline, so opening the
+ * mouth wide tilts it by several degrees. Fitting only the nose bridge, eye corners, temples and
+ * cheekbones roughly halves that. The same goes for the eyebrow gesture, which is why the forehead counts
+ * for very little.
+ *
+ * It doesn't remove it. Measured with a turning model of a head, every landmark the model gives moves with
+ * the mouth, and most of it happens as the lips part. No choice of landmarks avoids that, and nor does
+ * leaving out their depths. So the engine also keeps the pointer where it is while the mouth is moving.
  */
 
 export interface Landmark {
@@ -199,6 +203,12 @@ export function medianPose(poses: readonly Quat[]): Quat {
 export function angleBetween(a: Quat, b: Quat): number {
   const dot = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
   return 2 * Math.acos(Math.min(1, dot)) * DEG;
+}
+
+/** Degrees between the ways two heads are facing. Tilting towards a shoulder makes no difference to that. */
+export function turnBetween(a: Quat, b: Quat): number {
+  const [w, x, y, z] = multiply(conjugate(a), b);
+  return Math.atan2(2 * Math.hypot(x * z + w * y, y * z - w * x), 1 - 2 * (x * x + y * y)) * DEG;
 }
 
 export function multiply(a: Quat, b: Quat): Quat {

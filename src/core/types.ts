@@ -69,10 +69,15 @@ export interface FaceSignals {
   /** 0..1 as reported by the face model; calibration turns these into a personal scale. */
   jawOpen: number;
   browUp: number;
+  /** Gap between the lips, as a share of the width of the face. It notices a mouth opening before `jawOpen` does. */
+  lips?: number;
   /** When the camera captured the frame, for measuring latency. */
   capturedAt?: Ms;
-  /** Other head sources, recorded only so they can be compared. Never drive the pointer. */
-  compare?: { matrix: Quat; nose: readonly [number, number] };
+  /**
+   * Other head sources, recorded only so they can be compared. Never drive the pointer. `points` is x, y, z
+   * in picture widths for each landmark of UPPER_FACE in turn, from the middle of the picture, y up.
+   */
+  compare?: { matrix: Quat; nose: readonly [number, number]; points?: readonly number[] };
 }
 
 /** Raw recogniser output, before any matching. Guesses are ordered best first. */

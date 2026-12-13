@@ -1,6 +1,6 @@
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import type { Crop } from '../core/head/framing';
-import { fitHead, quatFromMatrix } from '../core/head/rotationFit';
+import { fitHead, quatFromMatrix, UPPER_FACE } from '../core/head/rotationFit';
 import type { FaceSignals, Quat } from '../core/types';
 
 /**
@@ -124,8 +124,17 @@ function detect({ bitmap, crop, width, height, at, capturedAt }: Extract<Tracker
     mesh[i * 2 + 1] = landmarks[i].y;
   }
 
-  const face: FaceSignals = { tracked: true, head, jawOpen, browUp };
+  const between = (a: number, b: number) => Math.hypot((landmarks[a].x - landmarks[b].x) * width, (landmarks[a].y - landmarks[b].y) * height);
+  const lips = between(13, 14) / Math.max(1, between(127, 356));
+
+  const face: FaceSignals = { tracked: true, head, jawOpen, browUp, lips };
   const matrix = result.facialTransformationMatrixes[0]?.data;
-  if (matrix) face.compare = { matrix: quatFromMatrix(matrix), nose: [landmarks[4].x, landmarks[4].y] };
+  if (matrix) {
+    const points = UPPER_FACE.flatMap(({ id }) => {
+      const { x, y, z } = landmarks[id];
+      return [x - 0.5, ((0.5 - y) * height) / width, -z];
+    });
+    face.compare = { matrix: quatFromMatrix(matrix), nose: [landmarks[4].x, landmarks[4].y], points };
+  }
   scope.postMessage({ type: 'face', at, capturedAt, face, mesh, inferMs }, [mesh.buffer]);
 }

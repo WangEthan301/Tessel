@@ -11,13 +11,15 @@ import { drawDesk, drawSwatch, drawSwatchShadow, swatchGrid } from './swatch';
 const REVEAL_MS = 900;
 const FADE_MS = 250;
 const SLIDE_MS = 400;
+const ZOOM_MS = 450;
 
 type Motion =
   | { kind: 'reveal'; since: Ms }
   | { kind: 'fade'; since: Ms; before: OffscreenCanvas }
-  | { kind: 'slide'; since: Ms; from: RepeatType };
+  | { kind: 'slide'; since: Ms; from: RepeatType }
+  | { kind: 'zoom'; since: Ms; from: TileDoc };
 
-const LASTS: Record<Motion['kind'], Ms> = { reveal: REVEAL_MS, fade: FADE_MS, slide: SLIDE_MS };
+const LASTS: Record<Motion['kind'], Ms> = { reveal: REVEAL_MS, fade: FADE_MS, slide: SLIDE_MS, zoom: ZOOM_MS };
 
 export interface PreviewView {
   /** Draws if anything has changed, or is still moving. */
@@ -46,7 +48,7 @@ export function createPreview(canvas: HTMLCanvasElement, app: App, source: Patte
       return { kind: 'fade', since, before: copyOf(canvas) };
     }
     if (doc.id !== shown.doc.id || doc.size !== shown.doc.size || mode === 'tile') return motion;
-    if (doc.tileInches !== shown.doc.tileInches) return { kind: 'fade', since, before: copyOf(canvas) };
+    if (doc.tileInches !== shown.doc.tileInches) return mode === 'fabric' && !motion ? { kind: 'zoom', since, from: shown.doc } : { kind: 'fade', since, before: copyOf(canvas) };
     if (doc.repeat === shown.doc.repeat) return motion;
     return mode === 'fabric' && !motion ? { kind: 'slide', since, from: shown.doc.repeat } : { kind: 'fade', since, before: copyOf(canvas) };
   }
@@ -166,6 +168,24 @@ export function createPreview(canvas: HTMLCanvasElement, app: App, source: Patte
     ctx.drawImage(folds(width, height, layers), 0, 0);
   }
 
+  /** Between two print sizes, the print grows or shrinks on the cloth while the cloth itself stays put. */
+  function drawZoom(doc: TileDoc, name: string, from: TileDoc, t: number) {
+    const { width, height } = canvas;
+    const before = fabricGrid(width, height, from);
+    const after = fabricGrid(width, height, doc);
+    const tile = before.tile * (after.tile / before.tile) ** easeInOut(t);
+    // Scaled down from the larger of the two, so it is never blurred by being blown up.
+    const { cell, tile: full } = before.tile > after.tile ? before : after;
+    const pattern = source.pattern(doc, cell, 0, 0);
+    const scale = tile / full;
+    pattern.setTransform({ a: scale, d: scale, e: (width - tile) / 2, f: (height - tile) / 2 });
+    ctx.imageSmoothingQuality = 'medium';
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(selvedge.strip(doc, name, width, height), 0, 0);
+    ctx.drawImage(folds(width, height, layers), 0, 0);
+  }
+
   return {
     frame(force) {
       const { doc } = app.view();
@@ -183,6 +203,7 @@ export function createPreview(canvas: HTMLCanvasElement, app: App, source: Patte
       }
       if (motion?.kind === 'reveal') drawReveal(doc, name, Math.max(0, t));
       else if (motion?.kind === 'slide') drawSlide(doc, name, motion.from, Math.max(0, t));
+      else if (motion?.kind === 'zoom') drawZoom(doc, name, motion.from, Math.max(0, t));
       else drawScene(mode, doc, name);
       if (motion?.kind === 'fade') {
         ctx.globalAlpha = 1 - easeInOut(Math.max(0, t));

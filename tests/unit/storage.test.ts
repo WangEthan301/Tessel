@@ -76,7 +76,7 @@ describe('settings and calibration', () => {
   test('nonsense is replaced by something that works', () => {
     const storage = fakeStorage({
       'tessel.settings': JSON.stringify({ paintWith: 'nose', dwellMs: 5, sounds: 'yes', tuning: { beta: null, holdMs: 300, extra: 1 } }),
-      'tessel.calibration': JSON.stringify({ ...DEFAULT_CALIBRATION, range: { left: 0, right: 15, up: 10, down: 10 } }),
+      'tessel.calibration.2': JSON.stringify({ ...DEFAULT_CALIBRATION, range: { left: 0, right: 15, up: 10, down: 10 } }),
     });
     const settings = createStore(storage).settings();
     expect(settings).toMatchObject({ paintWith: 'mouth', dwellMs: 500, sounds: true });

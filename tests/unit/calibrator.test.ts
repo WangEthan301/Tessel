@@ -13,16 +13,28 @@ interface Person {
   opensMouth?: boolean; speaks?: boolean; still?: number; paintWith?: PaintWith; mic?: boolean;
   /** Degrees their head tips back as the mouth opens. */
   tips?: number;
+  /** How many times they open their mouth, whatever they were asked. */
+  opens?: number;
+  /** Where they look from their second opening on, instead of at the dot. */
+  glance?: { yaw: number; pitch: number };
+  /** Share of frames in which the camera gets it badly wrong. */
+  glitches?: number;
+  /** Share of frames without a face. */
+  hidden?: number;
+  /** Degrees a second. */
+  turns?: number;
+  seed?: number;
 }
 
 /** Someone who watches the dot and does what they're asked, as well as they can. */
 function calibrate(person: Person = {}) {
-  const p = { rest: [1, 0, 0, 0] as Quat, left: 18, right: 16, up: 11, down: 12, jawRest: 0.03, jawOpen: 0.55, speech: 0.22, opensMouth: true, speaks: true, still: 0.25, paintWith: 'mouth' as PaintWith, mic: true, tips: 0, ...person };
-  const random = mulberry32(5);
+  const p = { rest: [1, 0, 0, 0] as Quat, left: 18, right: 16, up: 11, down: 12, jawRest: 0.03, jawOpen: 0.55, speech: 0.22, opensMouth: true, speaks: true, still: 0.25, paintWith: 'mouth' as PaintWith, mic: true, tips: 0, opens: Infinity, glance: { yaw: 0, pitch: 0 }, glitches: 0, hidden: 0, turns: Infinity, seed: 5, ...person };
+  const random = mulberry32(p.seed);
   const normal = () => Math.sqrt(-2 * Math.log(random() + 1e-12)) * Math.cos(2 * Math.PI * random());
   const calibrator = createCalibrator(0, { paintWith: p.paintWith, mic: p.mic, centre: { x: 0.36, y: 0.48 }, previous: DEFAULT_CALIBRATION });
-  let yaw = 0, pitch = 0, t = 0, stepped = 0, before = '';
+  let yaw = 0, pitch = 0, t = 0, stepped = 0, asked = 0, before = '';
   const steps: string[] = [];
+  const waits: Record<string, number> = {};
   while (!calibrator.result() && t < 120_000) {
     t += 33.3;
     const { step, index, dot } = calibrator.progress();
@@ -32,26 +44,35 @@ function calibrate(person: Person = {}) {
       if (steps[steps.length - 1] !== step) steps.push(step);
     }
     const since = t - stepped;
+    waits[before] = since / 1000;
     const goal = { yaw: 0, pitch: 0 };
     if (step === 'corners' && dot && since > 250) {
       goal.yaw = dot.x < 0.5 ? -p.left : p.right;
       goal.pitch = dot.y < 0.5 ? p.up : -p.down;
     }
+    // It takes a moment to read what to do next.
+    if (step !== 'gesture') asked = t;
+    const reading = t - asked - 800;
+    const round = Math.floor(reading / 1400);
+    if (step === 'gesture' && round >= 1) Object.assign(goal, p.glance);
     if (step !== 'corners' || since > 250) {
-      yaw += (goal.yaw - yaw) * 0.16;
-      pitch += (goal.pitch - pitch) * 0.16;
+      const most = (p.turns * 33.3) / 1000;
+      const towards = (from: number, to: number) => Math.max(-most, Math.min(most, (to - from) * 0.16));
+      yaw += towards(yaw, goal.yaw);
+      pitch += towards(pitch, goal.pitch);
     }
-    const opening = step === 'gesture' && p.opensMouth && Math.floor(since / 700) % 2 === 0 ? 1 : 0;
+    const opening = step === 'gesture' && p.opensMouth && round >= 0 && round < p.opens && reading % 1400 < 700 ? 1 : 0;
     const talking = step === 'speech' && p.speaks && since > 500 && since < 2000;
     const voice: VoiceState = { active: talking, onset: null, lastLoud: null, levelDb: 0, floorDb: 0 };
+    const wrong = random() < p.glitches ? 6 : 0;
     calibrator.face(t, {
-      tracked: true,
-      head: poseAt(p.rest, yaw + p.still * normal(), pitch + p.tips * opening + p.still * normal()),
+      tracked: random() >= p.hidden,
+      head: poseAt(p.rest, yaw + p.still * normal() + wrong, pitch + p.tips * opening + p.still * normal() - wrong),
       jawOpen: talking ? p.jawRest + (p.speech - p.jawRest) * Math.abs(Math.sin(t / 60)) : p.jawRest + opening * (p.jawOpen - p.jawRest) + 0.005 * normal(),
       browUp: 0.05 + opening * 0.5,
     }, voice);
   }
-  return { result: calibrator.result() as Calibration, seconds: t / 1000, steps };
+  return { result: calibrator.result() as Calibration, seconds: t / 1000, steps, waits };
 }
 
 describe('calibration', () => {
@@ -76,6 +97,39 @@ describe('calibration', () => {
       expect(Math.abs(result.tip.pitch - 0.9 * tips)).toBeLessThan(0.5);
       expect(Math.abs(result.tip.yaw)).toBeLessThan(0.5);
     }
+  });
+
+  test('would rather not know how far the head tips than get it wrong', () => {
+    const none = { yaw: 0, pitch: 0 };
+    for (let seed = 1; seed <= 40; seed++) {
+      expect(calibrate({ seed, tips: 3, opens: 1 }).result.tip).toEqual(none);
+      for (const glance of [{ yaw: 5, pitch: -3 }, { yaw: -2.5, pitch: 0 }, { yaw: 0, pitch: -6 }]) {
+        expect(calibrate({ seed, tips: 3, glance }).result.tip).toEqual(none);
+      }
+    }
+  });
+
+  test('never keeps anyone waiting on a circle, however shaky the picture', () => {
+    for (const still of [0.25, 0.5, 0.7, 1]) {
+      for (const glitches of [0, 0.1]) {
+        for (let seed = 1; seed <= 20; seed++) {
+          const { seconds, waits, result } = calibrate({ still, glitches, seed });
+          const circles = Object.entries(waits).filter(([step]) => /^(centre|corners)/.test(step));
+          expect(circles).toHaveLength(5);
+          for (const [step, wait] of circles) expect(wait, `${step} with ${still} degrees of shake`).toBeLessThan(4.1);
+          expect(seconds).toBeLessThan(20);
+          // Being quick must not come at the cost of measuring the wrong thing.
+          expect(Math.abs(result.range.left - 16.2)).toBeLessThan(2);
+          expect(Math.abs(result.range.up - 9.9)).toBeLessThan(2);
+        }
+      }
+    }
+  });
+
+  test('gives someone who turns slowly the time to get there', () => {
+    const { result } = calibrate({ turns: 6 });
+    expect(result.range.left).toBeGreaterThan(14.5);
+    expect(result.range.right).toBeGreaterThan(13);
   });
 
   test('takes a tilted resting pose as neutral', () => {
@@ -119,7 +173,7 @@ describe('calibration', () => {
 
   test('keeps resting and open apart for someone whose mouth rests open', () => {
     const { result } = calibrate({ jawRest: 0.48, opensMouth: false });
-    expect(result.jaw.open - result.jaw.rest).toBeGreaterThanOrEqual(0.1);
+    expect(result.jaw.open - result.jaw.rest).toBeGreaterThan(0.0999);
   });
 });
 

@@ -22,7 +22,8 @@ export interface Store {
 
 const DESIGNS = 'tessel.designs';
 const SETTINGS = 'tessel.settings';
-const CALIBRATION = 'tessel.calibration';
+/** The second way of measuring. What the first one saved could hold a bad guess at how a mouth tips a head, so it isn't read. */
+const CALIBRATION = 'tessel.calibration.2';
 
 export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'> | null): Store {
   const read = (key: string): unknown => {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createFraming } from '../../src/core/head/framing';
+import { createLeapGuard } from '../../src/core/head/leapGuard';
 import { createPointerMap } from '../../src/core/head/mapper';
 import { createOneEuro } from '../../src/core/head/oneEuro';
 import { DEFAULT_TUNING } from '../../src/core/settings';
@@ -38,6 +39,41 @@ describe('smoothing', () => {
     expect(f.filter(50, 133, DEFAULT_TUNING)).toBe(second);
     expect(f.filter(50, 120, DEFAULT_TUNING)).toBe(second);
     expect(f.filter(-20, 700, DEFAULT_TUNING)).toBe(-20);
+  });
+});
+
+describe('leaps', () => {
+  const still = (yaw = 0, pitch = 0) => ({ yaw, pitch });
+
+  test('that last a single frame are never believed', () => {
+    const guard = createLeapGuard();
+    for (let i = 0; i < 200; i++) {
+      const wrong = i > 0 && i % 7 === 0;
+      expect(guard.believes(wrong ? still(i % 2 ? 6 : -5, 4) : still(0.2 * Math.sin(i)), i * 33)).toBe(!wrong);
+    }
+  });
+
+  test('are believed as soon as a second frame agrees', () => {
+    const guard = createLeapGuard();
+    guard.believes(still(), 0);
+    guard.believes(still(), 33);
+    expect(guard.believes(still(8), 66)).toBe(false);
+    expect(guard.believes(still(8.5), 99)).toBe(true);
+    expect(guard.believes(still(8.4), 132)).toBe(true);
+  });
+
+  test('are not what a brisk turn looks like, or coming back into view', () => {
+    const guard = createLeapGuard();
+    // To 150 degrees a second within a fifth of a second, which is as fast as a neck will go in comfort.
+    let yaw = 0;
+    let held = 0;
+    for (let i = 0; i < 20; i++) {
+      yaw += 33 * 0.15 * Math.min(1, i / 6) * (i < 10 ? 1 : 0);
+      if (!guard.believes(still(yaw), i * 33)) held++;
+    }
+    expect(yaw).toBeGreaterThan(25);
+    expect(held).toBeLessThanOrEqual(1); // stopping dead may be doubted, for one frame
+    expect(guard.believes(still(-20), 20 * 33 + 400)).toBe(true);
   });
 });
 
