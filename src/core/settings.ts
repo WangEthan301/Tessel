@@ -16,15 +16,15 @@ export const DEFAULT_TUNING: Tuning = {
   awayFactor: 1.4, // times the calibrated range
 
   gateStart: 0.2,
-  gateOpen: 0.55,
-  gateClose: 0.35,
+  gateOpen: 0.36,
+  gateClose: 0.34,
   holdMs: 220,
   quietMs: 250,
   rollbackMs: 350,
   lostMs: 150,
 
-  voiceOnDb: 10, // above the noise floor
-  voiceMinDb: -58, // never treat anything quieter than this as a voice
+  voiceOnDb: 12, // above the noise floor
+  voiceMinDb: -50, // never treat anything quieter than this as a voice
   voiceOnMs: 40,
   voiceOffMs: 250,
 

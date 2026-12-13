@@ -75,6 +75,8 @@ const TRAIL_MS = 4000;
 const MIC_GONE_MS = 600;
 /** Interim words must have stopped changing for this long before they can be acted on. */
 const SETTLED_WORDS_MS = 100;
+/** Words unchanged for this long are all there is, even if the room never goes quiet. */
+const UNCHANGED_WORDS_MS = 900;
 /** The same, when there is no microphone level to show that the person has stopped speaking. */
 const SETTLED_WORDS_NO_MIC_MS = 400;
 /** If the voice detector missed the start of an utterance, assume it began this long before its words arrived. */
@@ -514,7 +516,7 @@ export function createEngine(options: EngineOptions): Engine {
     const speaking = (jaw.speech - jaw.rest) / Math.max(0.05, jaw.open - jaw.rest);
     const tuning: Tuning =
       settings.paintWith === 'mouth'
-        ? { ...settings.tuning, gateOpen: Math.min(Math.max(settings.tuning.gateOpen, speaking * 1.15), 0.8) }
+        ? { ...settings.tuning, gateOpen: Math.min(Math.max(settings.tuning.gateOpen, speaking * 1.15), 0.4) }
         : settings.tuning;
     const events = gate.update(
       {
@@ -687,6 +689,8 @@ export function createEngine(options: EngineOptions): Engine {
     if (settings.voice === 'off') return;
     recognising = true; // whatever it may have said
     if (calibrator) hearWords(id, texts.map(normalise));
+    // Something new has begun, so whatever was still waiting is as finished as it will ever be.
+    if (id !== utterance) actOnWaitingWords();
     const { onset, lastLoud } = voice.state;
     if (id === utterance) {
       // More of the same utterance. If they paused and spoke again, that's when they began on the new part.
@@ -697,16 +701,29 @@ export function createEngine(options: EngineOptions): Engine {
       acted = [];
       spokenFrom = onset !== null && lastLoud !== null && t - lastLoud < 2000 ? onset : t - ASSUMED_SPEECH_MS;
     }
-    pending = null;
+    const waiting = pending;
+    const said = texts.map(normalise).filter(Boolean);
     if (finished) return;
     finished = final;
-    const said = texts.map(normalise).filter(Boolean);
-    if (said.length === 0) return;
+    if (said.length === 0) {
+      // A last word of nothing at all takes nothing back.
+      if (final) actOnWaitingWords();
+      return;
+    }
+    pending = null;
     if (final) understand(said, (guesses) => matcher.match(guesses, mode()));
     else {
-      pending = { texts: said, t };
+      pending = { texts: said, t: waiting?.texts[0] === said[0] ? waiting.t : t };
       if (mode() !== 'paused') caption = { t, heard: said[0], kind: 'hearing' };
     }
+  }
+
+  /** Treats words that were still waiting for more as all there was. */
+  function actOnWaitingWords() {
+    if (!pending) return;
+    const { texts } = pending;
+    pending = null;
+    understand(texts, (guesses) => matcher.match(guesses, mode()));
   }
 
   /** Acts on words that clearly form a command as soon as the person stops, without waiting for the recogniser to finish. */
@@ -715,7 +732,8 @@ export function createEngine(options: EngineOptions): Engine {
     const { lastLoud } = voice.state;
     const audible = micLive() && lastLoud !== null;
     if (t - pending.t < (audible ? SETTLED_WORDS_MS : SETTLED_WORDS_NO_MIC_MS)) return;
-    const quietFor = audible ? t - lastLoud : t - pending.t;
+    const unchanged = t - pending.t;
+    const quietFor = !audible || unchanged >= UNCHANGED_WORDS_MS ? unchanged : t - lastLoud;
     if (quietFor < settings.tuning.endpointMs) return;
     const early = (guesses: readonly string[]) => {
       const result = matcher.early(guesses, mode());

@@ -56,6 +56,8 @@ export interface PaintGate {
 /** Movement is judged over this long. Anything slower is a drift and not a word. */
 const MEMORY_MS = 400;
 const STILL_SWING = 0.12;
+/** A mouth that is still on its way open tips the head as it goes, so painting waits until it has nearly finished. */
+const STEADY_ENOUGH = 0.12;
 /**
  * A voice heard for this long while the mouth stays shut and still is somebody else's, because nobody talks
  * without moving their jaw. So a television or a helper needn't stop anyone painting. But they could be
@@ -73,6 +75,13 @@ const SAGGED = 0.55;
 const SAG_MS = 300;
 /** From a mouth that rests open, painting takes opening it this much further, not just a wobble. */
 const FRESH_RISE = 0.2;
+
+/**
+ * Nobody talks with their mouth held open and still. So if it has been for this long, whatever is being heard
+ * is a breath, a fan or someone else, and they are waiting to paint.
+ */
+const HELD_OPEN_MS = 1100;
+const HELD_OPEN_SWING = 0.18;
 
 const HELD: readonly GatePhase[] = ['opening', 'arming', 'closing'];
 
@@ -101,6 +110,8 @@ export function createPaintGate(): PaintGate {
   /** This opening began while someone else was speaking, so a voice says nothing about it. */
   let despiteVoice = false;
   let shut = false;
+  /** This opening has already been held still for long enough to show that it isn't speech. */
+  let heldOpen = false;
 
   function setHeld(value: boolean) {
     if (held === value) return;
@@ -117,7 +128,7 @@ export function createPaintGate(): PaintGate {
     widest = level;
     lowest = level;
     saggedAt = null;
-    if (next === 'closed' || next === 'blocked') despiteVoice = false;
+    if (next === 'closed' || next === 'blocked') despiteVoice = heldOpen = false;
     setHeld(HELD.includes(next));
   }
 
@@ -228,9 +239,9 @@ export function createPaintGate(): PaintGate {
           else if (t - since >= 450) enter('ajar');
           break;
         case 'arming': {
-          const hold = tuning.holdMs * (despiteVoice ? HOLD_DESPITE_VOICE : micLive ? 1 : HOLD_WITHOUT_MIC);
+          const hold = tuning.holdMs * (heldOpen ? 1 : despiteVoice ? HOLD_DESPITE_VOICE : micLive ? 1 : HOLD_WITHOUT_MIC);
           if (level < tuning.gateClose) settle();
-          else if (t - since >= hold && quiet && swing(despiteVoice ? MEMORY_MS : 120) <= 0.3) {
+          else if (t - since >= hold && quiet && swing(despiteVoice ? MEMORY_MS : 120) <= STEADY_ENOUGH) {
             events.push({ type: 'start' });
             enter('painting');
           } else if (t - since >= hold + GIVE_UP_MS) block('unsteady');
@@ -238,7 +249,7 @@ export function createPaintGate(): PaintGate {
         }
         case 'painting':
           widest = Math.max(widest, level);
-          if (level >= tuning.gateOpen || level >= SAGGED * widest) saggedAt = null;
+          if (level >= SAGGED * Math.min(1, widest)) saggedAt = null;
           else saggedAt ??= t;
           if (level < tuning.gateClose) shut = true;
           if (!shut && saggedAt !== null && t - saggedAt >= SAG_MS) {
@@ -265,6 +276,11 @@ export function createPaintGate(): PaintGate {
         case 'blocked':
           if (quiet && (level < tuning.gateClose || (level < tuning.gateOpen && swing(MEMORY_MS) <= STILL_SWING))) settle();
           else if (elsewhere >= SOMEONE_ELSE_MS && level < tuning.gateStart) settle();
+          else if (blockedBy === 'voice' && allowed && level >= tuning.gateOpen && t - since >= HELD_OPEN_MS && swing(MEMORY_MS) <= HELD_OPEN_SWING && still) {
+            despiteVoice = heldOpen = true;
+            enter('arming');
+            events.push({ type: 'arm' });
+          }
           break;
       }
       return events;

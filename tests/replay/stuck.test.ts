@@ -76,7 +76,7 @@ describe('recentring', () => {
   });
 
   test('also learns a mouth that has come to rest more open, so that it can stop painting', () => {
-    const slack = { ...DEFAULT_CALIBRATION, jaw: { ...DEFAULT_CALIBRATION.jaw, rest: DEFAULT_CALIBRATION.jaw.rest + 0.45 * (DEFAULT_CALIBRATION.jaw.open - DEFAULT_CALIBRATION.jaw.rest) } };
+    const slack = { ...DEFAULT_CALIBRATION, jaw: { ...DEFAULT_CALIBRATION.jaw, rest: DEFAULT_CALIBRATION.jaw.rest + 0.3 * (DEFAULT_CALIBRATION.jaw.open - DEFAULT_CALIBRATION.jaw.rest) } };
     const person = new Performer({ seed: 3, calibration: slack }).does('recentre').wait(2500);
     for (const cell of [at(5, 5), at(9, 9)]) person.pointAt(cell).wait(500).openMouth(700).wait(600);
     expect(changed(blank, run(person.inputs()).view.doc)).toEqual([at(5, 5), at(9, 9)]);

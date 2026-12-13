@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { COMMANDS } from '../../src/core/commands';
 import { createDoc } from '../../src/core/tile/tile';
+import type { EngineInput } from '../../src/core/types';
 import { Performer, mulberry32 } from '../support/performer';
 import { NARRATION, at, changed, run } from '../support/run';
 
@@ -129,4 +130,14 @@ describe('commands by voice', () => {
     expect(paused.ui).toMatchObject({ paused: true, colour: 3, confirm: null });
     expect(run(person.say('resume').wait(1200).inputs()).view.ui.paused).toBe(false);
   });
+});
+
+describe('a word that was recognised is always acted on', () => {
+  const noisy = () => new Performer({ seed: 3 }).pointAt(at(8, 8)).background(6000).wait(5000).inputs();
+  const say = (t: number, utterance: number, text: string, final = false): EngineInput => ({ k: 'speech', t, transcript: { utterance, texts: [text], final } });
+  const colourAfter = (...said: EngineInput[]) => run([...noisy(), ...said].sort((a, b) => a.t - b.t)).view.ui.colour;
+
+  test('in a room that never goes quiet', () => expect(colourAfter(say(2500, 1, 'charcoal'))).toBe(11));
+  test('when the recogniser finishes with nothing', () => expect(colourAfter(say(2500, 1, 'charcoal'), say(2900, 1, '', true))).toBe(11));
+  test('when something else is heard straight afterwards', () => expect(colourAfter(say(2500, 1, 'charcoal'), say(2800, 2, 'and'), say(3300, 2, 'and then', true))).toBe(11));
 });

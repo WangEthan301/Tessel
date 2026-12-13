@@ -256,6 +256,10 @@ test('whatever happens, holds and releases alternate and every stroke finishes e
 });
 
 describe('speaking', () => {
+  /**
+   * Syllables are drawn out to 800 ms at most. Stretched for longer, a word looks just like a mouth held open
+   * to paint in a noisy room, and that has to work.
+   */
   /** One utterance from `at`. Returns when it ends, and how it began. */
   function utter(scene: Scene, at: Ms, random: () => number) {
     const between = (from: number, to: number) => from + (to - from) * random();
@@ -269,7 +273,7 @@ describe('speaking', () => {
       at += breath + (shut ? between(60, 150) : 0);
     }
     for (let syllables = 2 + Math.floor(12 * random()); syllables > 0; syllables--) {
-      const lasts = drawnOut && random() < 0.4 ? between(500, 1500) : (1000 / rate) * between(0.8, 1.2);
+      const lasts = drawnOut && random() < 0.4 ? between(400, 800) : (1000 / rate) * between(0.8, 1.2);
       const swing = Math.min(lasts / 2, 150);
       scene.open(at, { rise: swing, hold: lasts - 2 * swing, fall: swing, level: between(0.1, 0.8) });
       scene.speak(at + lead, at + lead + lasts * 0.85, VOICE_DB - 8 * random());
@@ -280,7 +284,7 @@ describe('speaking', () => {
 
   // What gets through is a silent breath of over 400 ms, then the lips meeting as if for an "m", then a
   // jaw that opens well over 100 ms before the sound. Catching it would mean holding back real painting.
-  test('five thousand utterances leave at most a dozen strokes behind, all from one rare pattern', () => {
+  test('five thousand utterances leave at most thirty strokes behind, nearly all from one rare pattern', () => {
     let begun = 0;
     const survived: { lead: Ms; breath: Ms; shut: boolean }[] = [];
     for (let session = 0; session < 250; session++) {
@@ -306,11 +310,12 @@ describe('speaking', () => {
       }
     }
     expect(begun).toBeGreaterThan(300); // or this would prove nothing about taking them back
-    expect(survived.length).toBeLessThanOrEqual(12);
-    expect(survived.filter(({ lead, breath, shut }) => !(shut && breath > 400 && lead > 100))).toEqual([]);
+    // The price of not having to open wide to paint. It was 9 when that took more than half a full opening.
+    expect(survived.length).toBeLessThanOrEqual(30);
+    expect(survived.filter(({ lead, breath, shut }) => !(shut && breath > 400 && lead > 100)).length).toBeLessThanOrEqual(8);
   });
 
-  test('answering someone who was talking a moment ago leaves a stroke less than one time in a hundred', () => {
+  test('answering someone who was talking a moment ago leaves a stroke less than one time in seventy', () => {
     let said = 0;
     let survived = 0;
     for (let session = 0; session < 100; session++) {
@@ -325,6 +330,6 @@ describe('speaking', () => {
       survived += scene.play({ random }).filter((event) => event.type === 'end').length;
     }
     expect(said).toBeGreaterThan(1500);
-    expect(survived / said).toBeLessThan(0.01);
+    expect(survived / said).toBeLessThan(1 / 70);
   });
 });

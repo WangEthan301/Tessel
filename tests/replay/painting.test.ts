@@ -67,6 +67,32 @@ describe('opening the mouth paints', () => {
     expect(changed(blank, run(mouth.inputs(), { settings: { paintWith: 'eyebrows' } }).view.doc)).toEqual([]);
   });
 
+  test('with a mouth opened less than half way, even by someone who opens it wide to speak', () => {
+    const calibration = { ...DEFAULT_CALIBRATION, jaw: { rest: 0.02, open: 0.5, speech: 0.42 } };
+    for (let seed = 1; seed <= 20; seed++) {
+      const cell = (seed * 37) % 256;
+      const person = new Performer({ seed, calibration }).pointAt(cell).wait(500).openMouth(700, { level: 0.45 }).wait(600);
+      expect({ seed, painted: changed(blank, run(person.inputs(), { calibration }).view.doc) }).toEqual({ seed, painted: [cell] });
+    }
+  });
+
+  test('within a second or so, however much noise there is', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const cell = (seed * 37) % 256;
+      const person = new Performer({ seed, tilt: 1 }).background(6000);
+      person.now = 1000;
+      person.pointAt(cell).wait(700);
+      const opened = person.now;
+      person.openMouth(1600).wait(800);
+      let began = Infinity;
+      const { view } = run(person.inputs(), { each: (v, input) => v.paint.phase === 'painting' && (began = Math.min(began, input.t)) });
+      const painted = changed(blank, view.doc);
+      expect(painted, `seed ${seed}`).toContain(cell);
+      expect(painted.length).toBeLessThanOrEqual(2); // the head may settle onto the next one
+      expect(began - opened).toBeLessThan(1600);
+    }
+  });
+
   test('works with no microphone at all', () => {
     const person = new Performer({ seed: 7, mic: false }).pointAt(at(7, 9)).wait(400).openMouth(800).wait(500);
     expect(changed(blank, run(person.inputs()).view.doc)).toEqual([at(7, 9)]);

@@ -73,7 +73,7 @@ Keys work too, for a presenter or a helper: `1` to `0` for colours, `Space` for 
 
 ## What has been tested, and what hasn't
 
-More than 570 automated tests cover the logic, many of them driven by a simulated person with a shaky head, a jaw that tips it, and a voice that arrives late. In 5,000 simulated sentences of someone presenting, none left a stray mark. The simulated limits include a third of the usual neck movement, a tremor, a mouth that rests open, no voice and no microphone. Another set runs the finished app in Chrome and takes things away from it: the camera, the network, the microphone's permission, the graphics driver.
+More than 570 automated tests cover the logic, many of them driven by a simulated person with a shaky head, a jaw that tips it, and a voice that arrives late. In 5,000 simulated sentences of someone presenting, none left a stray mark; in a harder set of 5,000 phrases, 24 did. The simulated limits include a third of the usual neck movement, a tremor, a mouth that rests open, no voice and no microphone. Another set runs the finished app in Chrome and takes things away from it: the camera, the network, the microphone's permission, the graphics driver.
 
 **Those are simulations.** Tessel has not yet been tried by disabled artists, and they are the ones who will find out what's wrong with it. That's the next step.
 
