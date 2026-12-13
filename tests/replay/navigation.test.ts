@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest';
-import { PALETTE_KEYS, RAIL, TABS } from '../../src/core/commands';
+import { PALETTE_KEYS, RAIL, TABS, command } from '../../src/core/commands';
+import { createEngine } from '../../src/core/engine';
+import { DEFAULT_CALIBRATION } from '../../src/core/settings';
 import { createDoc } from '../../src/core/tile/tile';
+import type { Layout } from '../../src/core/types';
 import { CONFIRM, EDITOR, GALLERY, PAUSED } from '../support/layout';
 import { Performer } from '../support/performer';
 import { at, changed, run } from '../support/run';
@@ -94,5 +97,73 @@ describe('resting', () => {
     const { view } = run(person.inputs());
     expect(view.ui.activity).toBe('away');
     expect(changed(blank, view.doc)).toEqual([]);
+  });
+});
+
+describe('the landing page', () => {
+  const HOME: Layout = {
+    ...EDITOR,
+    tile: null,
+    controls: ['start:camera', 'calibrate', 'start:demo', 'start:mouse'].map((key, i) => {
+      const { id, arg } = command(key);
+      return { key, id, arg, rect: i === 0 ? { x: 215, y: 380, w: 850, h: 80 } : { x: 215 + (i - 1) * 286, y: 470, w: 276, h: 80 } };
+    }),
+  };
+  /** Feeds a person to an engine that begins on the landing page. */
+  const visit = (person: Performer) => {
+    const engine = createEngine({ doc: blank, calibration: DEFAULT_CALIBRATION, screen: 'home' });
+    const effects = person.inputs().flatMap((input) => engine.handle(input));
+    return { ui: engine.view().ui, effects };
+  };
+  const arriving = (seed: number) => new Performer({ seed, layout: HOME }).pointAt({ x: 640, y: 200 }).wait(400);
+
+  test('can be used by holding still, and by voice', () => {
+    for (const person of [arriving(1).pointAt('start:camera').wait(1500), arriving(1).say('start with my camera').wait(1500)]) {
+      const { ui, effects } = visit(person);
+      expect(ui.screen).toBe('editor');
+      expect(effects).toContainEqual({ e: 'start', source: 'camera' });
+    }
+    expect(visit(arriving(2).pointAt('calibrate').wait(1500)).ui.screen).toBe('calibration');
+    expect(visit(arriving(3).say('watch a demo').wait(1500)).effects).toContainEqual({ e: 'start', source: 'demo' });
+  });
+
+  test('never leaves someone with a mouse they cannot use', () => {
+    for (const person of [arriving(4).pointAt('start:mouse').wait(1500), arriving(4).say('use a mouse').wait(1500)]) {
+      const { ui, effects } = visit(person);
+      expect(ui.screen).toBe('home');
+      expect(effects.filter((e) => e.e === 'start')).toEqual([]);
+    }
+    expect(visit(arriving(4).does('start', 'mouse', 'click').wait(100)).effects).toContainEqual({ e: 'start', source: 'mouse' });
+  });
+
+  test('can be got back to from every screen, and the design is kept', () => {
+    for (const screen of ['editor', 'gallery', 'settings', 'calibrate'] as const) {
+      const person = new Performer({ seed: 5 }).paintThrough([at(5, 5)]);
+      if (screen !== 'editor') person.does(screen).wait(200);
+      const { view } = run(person.does('home').wait(200).inputs());
+      expect(view.ui.screen, screen).toBe('home');
+      expect(view.ui.calibration).toBeNull();
+      expect(changed(blank, view.doc)).toEqual([at(5, 5)]);
+    }
+  });
+
+  test('calibrating from it asks for the camera, and Back returns to it', () => {
+    const { ui, effects } = visit(arriving(6).does('calibrate').wait(300).does('back').wait(100));
+    expect(effects).toContainEqual({ e: 'watch' });
+    expect(ui.screen).toBe('home');
+  });
+});
+
+describe('print size', () => {
+  test('is shown as cloth, where it makes a difference', () => {
+    const { view } = run(new Performer({ seed: 1 }).does('print', 'bigger').wait(100).inputs());
+    expect(view.ui).toMatchObject({ preview: 'fabric', tileInches: 12 });
+    expect(view.ui.notice?.text).toBe('One tile prints 12 inches wide');
+  });
+
+  test('says so when it can go no further', () => {
+    const { view } = run(new Performer({ seed: 1 }).does('preview', 'tote').does('print', 'bigger').does('print', 'bigger').wait(100).inputs());
+    expect(view.ui).toMatchObject({ preview: 'tote', tileInches: 12 });
+    expect(view.ui.notice?.text).toBe('12 inches is the biggest print');
   });
 });

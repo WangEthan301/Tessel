@@ -240,6 +240,136 @@ await check('starting: a demo that will not load says so, and a mouse can be swa
   await page.waitForFunction(() => window.tessel.shell().camera === 'live' && window.tessel.ui().screen === 'calibration', undefined, { timeout: 20_000 });
 });
 
+await check('pages: each has its own address, Home is always there, and the camera stays on between them', { camera }, async (page) => {
+  const path = () => page.evaluate(() => location.pathname);
+  const screen = () => page.evaluate(() => window.tessel.ui().screen);
+  const at = (address, shown) => page.waitForFunction(([a, s]) => location.pathname === a && window.tessel.ui().screen === s, [address, shown], { timeout: 30_000 }).catch(async () => {
+    throw new Error(`expected ${shown} at ${address}, but it is ${await screen()} at ${await path()}`);
+  });
+  const visit = async (address) => {
+    await page.goto(new URL(`${address}?test`, server.url).href);
+    await page.waitForFunction(() => window.tessel);
+  };
+
+  await visit('/');
+  await at('/', 'home');
+  await page.waitForTimeout(800);
+  expect(await page.evaluate(() => window.tessel.shell().camera), 'off', 'nobody has asked for the camera yet');
+  // From a mouse to calibrating, which needs the camera.
+  await control(page, 'start:mouse').click();
+  await at('/mouse', 'editor');
+  await control(page, 'settings').click();
+  await control(page, 'calibrate').click();
+  await at('/calibrate', 'calibration');
+  await page.waitForFunction(() => window.tessel.shell().camera === 'live' && window.tessel.ui().calibration, undefined, { timeout: 30_000 });
+  await page.waitForTimeout(900);
+  await shot(page, 'calibrating');
+  // Home from each screen, with the same camera running throughout.
+  await page.evaluate(() => (window.same = window.tessel.video.srcObject));
+  await control(page, 'home').click();
+  await at('/', 'home');
+  await page.waitForTimeout(500);
+  await shot(page, 'home-with-camera');
+  await control(page, 'calibrate').click();
+  await at('/calibrate', 'calibration');
+  await control(page, 'back').click();
+  await at('/', 'home');
+  expect(await page.evaluate(() => window.same === window.tessel.video.srcObject && window.same.active), true, 'the same camera');
+  await control(page, 'start:mouse').click();
+  await at('/mouse', 'editor');
+  expect(await page.evaluate(() => [window.same.active, window.tessel.shell().camera]), [false, 'off'], 'choosing a mouse turns the camera off');
+  for (const key of ['gallery', 'settings']) {
+    await control(page, key).click();
+    await control(page, 'home').click();
+    await at('/', 'home');
+    await control(page, 'start:mouse').click();
+    await at('/mouse', 'editor');
+  }
+  // The browser's own Back and Forward.
+  await page.goBack();
+  await at('/', 'home');
+  await page.goForward();
+  await at('/mouse', 'editor');
+
+  // Opened directly.
+  await visit('/mouse');
+  await at('/mouse', 'editor');
+  await visit('/calibrate');
+  await at('/calibrate', 'calibration');
+  await page.waitForFunction(() => window.tessel.shell().camera === 'live', undefined, { timeout: 30_000 });
+  await visit('/demo');
+  await page.waitForFunction(() => location.pathname === '/demo' && window.tessel.shell().replaying);
+  await page.getByText('REPLAY').first().click();
+  await at('/', 'home');
+  await visit('/studio');
+  await at('/calibrate', 'calibration'); // nobody has calibrated here yet
+  await page.goto(`${server.url}?test&source=mouse&design=almost`);
+  await page.waitForSelector('[data-tile]');
+  expect(await page.evaluate(() => location.pathname + location.search), '/mouse?test&design=almost', 'the old kind of address');
+});
+
+await check('print size: changes what is shown, whichever view it starts from', {}, async (page) => {
+  await open(page, '&source=mouse&design=almost');
+  await page.waitForSelector('[data-tile]');
+  const picture = () => page.evaluate(() => document.querySelector('.picture > canvas').toDataURL('image/webp', 0.3));
+  for (const view of ['preview:tile', 'preview:fabric', 'preview:tote', 'preview:phone', 'preview:cushion', 'preview:wallpaper']) {
+    await control(page, view).click();
+    await page.waitForTimeout(1100);
+    const before = await picture();
+    await control(page, 'print:bigger').click();
+    await page.waitForTimeout(1100);
+    ok((await picture()) !== before, `${view} looks the same after a bigger print`);
+    expect(await page.evaluate(() => window.tessel.ui().tileInches), 12, view);
+    await control(page, 'print:smaller').click();
+    await page.waitForTimeout(600);
+  }
+  await control(page, 'preview:fabric').click();
+  await control(page, 'print:bigger').click();
+  await page.waitForTimeout(180);
+  await shot(page, 'print-zooming');
+  await page.waitForTimeout(600);
+  await shot(page, 'print-bigger');
+});
+
+/** Follows the rule Chrome has had since it began asking for a click before fetching its speech pack. */
+const fussySpeech = (page) =>
+  page.addInitScript(() => {
+    window.fetched = 0;
+    // Not navigator.userActivation, because every question this test asks the page counts as a click there.
+    let clicked = -Infinity;
+    for (const type of ['pointerdown', 'pointerup', 'keydown']) addEventListener(type, () => (clicked = performance.now()), true);
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+      static available = async () => (window.fetched ? 'available' : 'downloadable');
+      static install = async () => {
+        if (performance.now() - clicked > 5000) throw new DOMException('Requires handling a user gesture', 'NotAllowedError');
+        await new Promise((done) => setTimeout(done, 300));
+        window.fetched++;
+        return true;
+      };
+      start() { window.recogniser = this; setTimeout(() => this.onstart?.()); }
+      abort() {}
+    };
+  });
+
+await check('voice: is fetched by the click that starts the camera', { camera }, async (page) => {
+  await fussySpeech(page);
+  await open(page);
+  await control(page, 'start:camera').click();
+  await page.waitForFunction(() => window.tessel.shell().voice === 'listening', undefined, { timeout: 20_000 });
+});
+
+await check('voice: opened without a click, it asks for one and then works', { camera }, async (page) => {
+  await fussySpeech(page);
+  await open(page, '&source=camera');
+  await page.waitForFunction(() => window.tessel.shell().voice === 'click' && window.tessel.ui().screen === 'calibration', undefined, { timeout: 20_000 });
+  await page.evaluate(() => window.tessel.press('back'));
+  await page.getByText('Click anywhere to add voice').waitFor();
+  await page.mouse.click(930, 400);
+  await page.waitForFunction(() => window.tessel.shell().voice === 'listening', undefined, { timeout: 5000 });
+  await page.evaluate(() => window.recogniser.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: 'Teal' }], { isFinal: true })] }));
+  await page.waitForFunction(() => window.tessel.ui().colour === 8, undefined, { timeout: 2000 });
+});
+
 // ---------------------------------------------------------------- when things go wrong
 
 /** Someone who has calibrated before: the camera starts by itself and the editor opens. */

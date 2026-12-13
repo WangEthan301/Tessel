@@ -1,4 +1,5 @@
 import type { Shell } from '../app/contract';
+import type { FaceFit } from '../core/head/faceFit';
 import { PALETTE } from '../core/palette';
 import type { ColourId, Tool, UiState } from '../core/types';
 import type { ICONS } from './icons';
@@ -43,6 +44,18 @@ export function statusOf(
   return { ...ACTIVITY[activity], stuck: false };
 }
 
+/** How to get into the oval on the camera picture. */
+export const FIT_WORDS: Record<FaceFit, string> = {
+  none: 'Can\'t see your face',
+  good: 'Just right',
+  closer: 'Move closer',
+  back: 'Move back',
+  left: 'Move left',
+  right: 'Move right',
+  up: 'Move up',
+  down: 'Move down',
+};
+
 export interface Message {
   heard: string | null;
   outcome: string | null;
@@ -72,12 +85,41 @@ export function voiceText({ voice, voiceSource }: Pick<Shell, 'voice' | 'voiceSo
       return 'Voice off';
     case 'asking':
     case 'checking':
-    case 'downloading':
       return 'Getting voice ready';
+    case 'downloading':
+      return 'Downloading voice (60 MB)';
+    case 'click':
+      return 'Click anywhere to add voice';
+    case 'unsupported':
+      return 'Voice needs Google Chrome';
     case 'listening':
       return voiceSource === 'cloud' ? 'Voice through Google' : 'Voice on this computer';
     default:
       return 'Voice not available';
+  }
+}
+
+/** Why what they say isn't being understood yet, and what to do about it. Null when it is. */
+export function voiceHint(voice: Shell['voice']): string | null {
+  switch (voice) {
+    case 'listening':
+      return null;
+    case 'click':
+      return 'Voice commands need a one-time download of about 60 MB. Click anywhere to allow it';
+    case 'downloading':
+      return 'Voice commands are still downloading, about 60 MB, once. Say the words anyway';
+    case 'failed':
+      return 'Voice commands could not be downloaded. Trying again';
+    case 'blocked':
+      return 'The microphone is blocked: allow it in the address bar';
+    case 'unavailable':
+      return 'This browser can\'t understand speech by itself. Voice online, in Settings, might';
+    case 'unsupported':
+      return 'This browser has no voice commands. Open Tessel in Google Chrome to use them';
+    case 'missing':
+      return 'No microphone found';
+    default:
+      return 'Getting voice ready';
   }
 }
 

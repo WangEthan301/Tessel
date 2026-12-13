@@ -28,6 +28,12 @@
   font-size: calc(20 * var(--u));
 }
 
+/* As wide as the tools below it. */
+.topbar > .control:first-child {
+  width: calc(168 * var(--u));
+  margin: 0 0 0 calc(-8 * var(--u));
+}
+
 .status {
   flex: 1;
   display: flex;
@@ -88,6 +94,11 @@
   width: calc(16.5 * var(--u));
   height: calc(16.5 * var(--u));
   margin-right: calc(7 * var(--u));
+}
+
+.hand p[data-waiting] {
+  color: var(--ink);
+  font-weight: 750;
 }
 
 .hand {
@@ -290,12 +301,46 @@
   border-width: calc(3 * var(--u)) 0 0 calc(3 * var(--u));
 }
 
-.webcam[data-place='calibration'] {
-  bottom: calc(112 * var(--u));
-  left: 50%;
-  width: calc(284 * var(--u));
-  height: calc(160 * var(--u));
-  translate: -50%;
+/* Large, beside the dot, so someone can see whether they fit the oval while they get ready. */
+.webcam[data-place='calibration'],
+.webcam[data-place='recentring'] {
+  right: calc(64 * var(--u));
+  bottom: calc(128 * var(--u));
+  width: calc(464 * var(--u));
+  height: calc(261 * var(--u));
+}
+
+.webcam[data-place='recentring'] {
+  z-index: 11;
+}
+
+.webcam[data-place='home'] {
+  right: calc(8 * var(--u));
+  bottom: calc(8 * var(--u));
+  width: calc(160 * var(--u));
+  height: calc(90 * var(--u));
+}
+
+.webcam .fit {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: calc(2 * var(--u)) calc(6 * var(--u));
+  background: var(--ink);
+  color: var(--sheet);
+  font-size: calc(16 * var(--u));
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.webcam[data-place='calibration'] .fit,
+.webcam[data-place='recentring'] .fit {
+  top: 100%;
+  bottom: auto;
+  padding: calc(6 * var(--u));
+  font-size: calc(26 * var(--u));
 }
 
 .webcam[data-place='away'] {

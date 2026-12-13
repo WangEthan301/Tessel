@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, type ReactNode } from 'react';
+import type { Screen } from '../core/types';
 import { Calibration } from './Calibration';
 import { Editor } from './Editor';
 import { Gallery } from './Gallery';
@@ -9,7 +10,8 @@ import { Welcome } from './Welcome';
 import { useShell, useTessel, useUi } from './context';
 import { measureLayout } from './measure';
 
-const SCREENS: Record<string, () => ReactNode> = {
+const SCREENS: Record<Screen, () => ReactNode> = {
+  home: Welcome,
   editor: Editor,
   gallery: Gallery,
   settings: Settings,
@@ -17,11 +19,10 @@ const SCREENS: Record<string, () => ReactNode> = {
 };
 
 export function Studio() {
-  const welcome = useShell((shell) => shell.stage === 'welcome');
   const screen = useUi((ui) => ui.screen);
   const covered = useUi((ui) => ui.paused || ui.confirm !== null || ui.recentring !== null);
   const replaying = useShell((shell) => shell.replaying);
-  const Screen = welcome ? Welcome : SCREENS[screen];
+  const Screen = SCREENS[screen];
   return (
     <>
       <main className="screen" inert={covered}>
@@ -53,7 +54,6 @@ function Announcement() {
 /** Tells the app where everything is, after each change that moves, adds or removes a control. */
 function LayoutReporter() {
   const { app } = useTessel();
-  const stage = useShell((shell) => shell.stage);
   const designs = useShell((shell) => shell.designs);
   const pages = useShell((shell) => shell.pages);
   const debug = useShell((shell) => shell.debug);
@@ -61,7 +61,7 @@ function LayoutReporter() {
   const paused = useUi((ui) => ui.paused);
   const confirm = useUi((ui) => ui.confirm);
 
-  useLayoutEffect(() => app.setLayout(measureLayout()), [app, stage, designs, pages, debug, screen, paused, confirm]);
+  useLayoutEffect(() => app.setLayout(measureLayout()), [app, designs, pages, debug, screen, paused, confirm]);
 
   useEffect(() => {
     let there = true;

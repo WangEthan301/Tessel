@@ -23,8 +23,13 @@ export interface Speech {
 }
 
 const LANGUAGE = 'en-US';
-/** Fetching the speech pack can hang for ever in browsers that don't provide it. */
+const PACK: PackOptions = { langs: [LANGUAGE], processLocally: true };
+/** Fetching the speech pack can hang, so after this long ask again. Asking twice doesn't fetch it twice. */
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
+/** How long to wait after the download has failed before trying it again. */
+const REFETCH_MS = 10_000;
+/** Chrome can say the language isn't there when it only just arrived, so believe it the last of this many times. */
+const DOUBTS = 4;
 const BOOST = 4;
 /** Chrome ends a session every so often. If one lasted this long, that was normal, so start again at once. */
 const HEALTHY_MS = 1000;
@@ -72,12 +77,32 @@ export function findRecogniser(scope: object = globalThis): RecogniserClass | nu
   return found.SpeechRecognition ?? found.webkitSpeechRecognition ?? null;
 }
 
+/**
+ * Has Chrome fetch what it needs to recognise speech on this computer: about 60 MB, once. Chrome refuses
+ * unless someone has just clicked or pressed a key. So call this first from a click, the moment there is
+ * one; by the time the camera has been allowed, that click no longer counts.
+ */
+export async function fetchVoice(Recogniser = findRecogniser()): Promise<'ready' | 'needs a click' | 'failed' | 'impossible'> {
+  if (!Recogniser?.available || !Recogniser.install) return 'impossible';
+  try {
+    const state = await Recogniser.available(PACK);
+    if (state === 'available') return 'ready';
+    if (state === 'unavailable') return 'impossible';
+    return (await Recogniser.install(PACK)) ? 'ready' : 'failed';
+  } catch (error) {
+    return (error as Error | undefined)?.name === 'NotAllowedError' ? 'needs a click' : 'failed';
+  }
+}
+
 export function startSpeech(options: SpeechOptions, Recogniser = findRecogniser()): Speech {
   const { source, track, onTranscript, onStatus } = options;
   let stopped = false;
   let current: Recogniser | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let delay = 0;
+  let doubts = 0;
+  /** Ends whatever wait is going on, early. */
+  let stopWaiting = () => {};
   let biased = source === 'device' && options.phrases.length > 0;
 
   function finish(status: VoiceStatus) {
@@ -85,18 +110,62 @@ export function startSpeech(options: SpeechOptions, Recogniser = findRecogniser(
     onStatus(status);
   }
 
+  /** Resolves when someone clicks or presses a key, or after `ms`. */
+  function wait(ms?: number): Promise<void> {
+    return new Promise((resolve) => {
+      const page = globalThis as Partial<Pick<Window, 'addEventListener' | 'removeEventListener'>>;
+      const done = () => {
+        clearTimeout(timer);
+        page.removeEventListener?.('pointerup', done, true);
+        page.removeEventListener?.('keydown', done, true);
+        resolve();
+      };
+      const timer = ms === undefined ? undefined : setTimeout(done, ms);
+      page.addEventListener?.('pointerup', done, true);
+      page.addEventListener?.('keydown', done, true);
+      stopWaiting = done;
+    });
+  }
+
+  /** True once it can start. False only if this browser can't do it at all. */
   async function prepare(): Promise<boolean> {
-    if (!Recogniser) return false;
     if (source === 'cloud') return true;
-    if (!Recogniser.available || !Recogniser.install) return false;
-    const pack = { langs: [LANGUAGE], processLocally: true };
+    if (!Recogniser?.available || !Recogniser.install) return false;
     onStatus('checking');
-    const state = await Recogniser.available(pack);
-    if (state === 'available') return true;
-    if (state === 'unavailable') return false;
-    if (!stopped) onStatus('downloading');
-    const gaveUp = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), INSTALL_TIMEOUT_MS));
-    return Promise.race([Recogniser.install(pack), gaveUp]);
+    while (!stopped) {
+      const state = await Recogniser.available(PACK);
+      if (state === 'available') return true;
+      if (state === 'unavailable') return false;
+      if (stopped) break;
+      onStatus('downloading');
+      let slow: ReturnType<typeof setTimeout> | undefined;
+      const tooLong = new Promise<'failed'>((resolve) => (slow = setTimeout(() => resolve('failed'), INSTALL_TIMEOUT_MS)));
+      const outcome = await Promise.race([fetchVoice(Recogniser), tooLong]);
+      clearTimeout(slow);
+      if (outcome === 'ready') return true;
+      if (outcome === 'impossible') return false;
+      if (stopped) break;
+      onStatus(outcome === 'needs a click' ? 'click' : 'failed');
+      await wait(outcome === 'needs a click' ? undefined : REFETCH_MS);
+    }
+    return false;
+  }
+
+  function begin() {
+    if (!Recogniser) {
+      finish('unsupported');
+      return;
+    }
+    prepare().then(
+      (ready) => {
+        if (stopped) return;
+        if (ready) listen();
+        else finish('unavailable');
+      },
+      () => {
+        if (!stopped) finish('unavailable');
+      },
+    );
   }
 
   function listen() {
@@ -115,6 +184,7 @@ export function startSpeech(options: SpeechOptions, Recogniser = findRecogniser(
     recogniser.onstart = () => onStatus('listening');
     recogniser.onresult = ({ resultIndex, results }) => {
       if (stopped) return;
+      doubts = 0;
       firstId = Math.max(firstId, first + results.length);
       // Finished results each stand alone. Chrome may split what is still being said across several
       // unfinished ones, so those are joined and reported as one utterance.
@@ -136,7 +206,16 @@ export function startSpeech(options: SpeechOptions, Recogniser = findRecogniser(
         biased = false;
         delay = 0;
       } else if (error === 'not-allowed' || error === 'service-not-allowed') finish('blocked');
-      else if (error === 'language-not-supported') finish('unavailable');
+      else if (error === 'language-not-supported') {
+        // It never began, so it won't report having ended either.
+        if (source === 'cloud' || ++doubts >= DOUBTS) finish('unavailable');
+        else {
+          current = null;
+          recogniser.onend = null;
+          clearTimeout(retry);
+          retry = setTimeout(begin, 500 * 2 ** doubts);
+        }
+      }
       else if (error === 'audio-capture') finish('missing');
       else if (error === 'network') onStatus('failed'); // keeps trying: the connection may come back
       // no-speech and aborted are part of normal life
@@ -170,20 +249,12 @@ export function startSpeech(options: SpeechOptions, Recogniser = findRecogniser(
     }
   }
 
-  prepare().then(
-    (ready) => {
-      if (stopped) return;
-      if (ready) listen();
-      else finish('unavailable');
-    },
-    () => {
-      if (!stopped) finish('unavailable');
-    },
-  );
+  begin();
 
   return {
     stop() {
       stopped = true;
+      stopWaiting();
       clearTimeout(retry);
       current?.abort();
       current = null;

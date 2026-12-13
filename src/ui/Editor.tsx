@@ -13,6 +13,7 @@ export function Editor() {
   return (
     <div className="editor">
       <header className="topbar">
+        <Control of="home" icon={ICONS.home} />
         <StatusLine />
         <Hand />
         <Control of="pause" icon={ICONS.pause} />

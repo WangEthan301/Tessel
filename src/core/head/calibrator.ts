@@ -90,7 +90,12 @@ export function createSettler(start: Ms, { minWait, stillFor, spread, timeout }:
 }
 
 export interface Calibrator {
-  face(t: Ms, face: FaceSignals, voice: VoiceState): void;
+  /** `interrupted` is true while Tessel itself is talking, when nobody can be expected to answer. */
+  face(t: Ms, face: FaceSignals, voice: VoiceState, interrupted?: boolean): void;
+  /** One of WORDS has been recognised. */
+  heard(word: string): void;
+  /** Whether words are being recognised, or only loudness is known. */
+  listening(on: boolean): void;
   progress(): CalibrationProgress;
   /** How the head rests, as soon as that's known. */
   readonly neutral: Quat | null;
@@ -100,8 +105,8 @@ export interface Calibrator {
 
 export interface CalibratorOptions {
   paintWith: PaintWith;
-  /** Whether there is a microphone to hear them speak. */
-  mic: boolean;
+  /** Whether there is a microphone to hear them speak, asked when it matters, since it can start later than the camera. */
+  mic: () => boolean;
   /** Where facing straight ahead points to, as a fraction of the screen. */
   centre: Point;
   previous: Calibration;
@@ -141,9 +146,14 @@ const AGREES = 1.5;
 const FEWEST = 4;
 const TIP_LIMITS = { yaw: [-2.5, 2.5], pitch: [-4, 8] } as const;
 
-const SPEECH_ENOUGH = 700;
-const SPEECH_QUIET = 700;
-const SPEECH_TIMEOUT = 6000;
+/** What they are asked to say: mouths open to different widths for each. */
+export const WORDS = ['teal', 'coral', 'navy'] as const;
+const SPEECH_ENOUGH = 900;
+const SPEECH_QUIET = 900;
+const SPEECH_TIMEOUT = 12_000;
+/** A voice only counts as theirs if their jaw moved by at least this much around then, as the camera measures it. */
+const JAW_STIRS = 0.03;
+const JAW_STIRS_MS = 400;
 /** How far the jaw opens in speech when there's no measurement, as a share of a comfortable opening. */
 const TYPICAL_SPEECH = 0.35;
 
@@ -175,6 +185,9 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
   const speaking: number[] = [];
   let spokeFor: Ms = 0;
   let spokeAt: Ms = 0;
+  const said = new Set<string>();
+  let recognising = false;
+  let jaws: { t: Ms; jaw: number }[] = [];
 
   const eyebrows = paintWith === 'eyebrows';
 
@@ -184,7 +197,7 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
     index = 0;
     progress = 0;
     if (step === 'gesture' && paintWith === 'voice') go('done');
-    else if (step === 'speech' && (!mic || paintWith !== 'mouth')) {
+    else if (step === 'speech' && (!mic() || paintWith !== 'mouth')) {
       jaw = { ...jaw, speech: assumedSpeech() };
       go('done');
     }
@@ -297,14 +310,24 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
     return { yaw: within((a.yaw + b.yaw) / 2, TIP_LIMITS.yaw), pitch: within((a.pitch + b.pitch) / 2, TIP_LIMITS.pitch) };
   }
 
-  function speechStep(face: FaceSignals, voice: VoiceState, elapsed: Ms) {
-    if (voice.active) {
+  function speechStep(face: FaceSignals, voice: VoiceState, elapsed: Ms, interrupted: boolean) {
+    jaws.push({ t: clock, jaw: face.jawOpen });
+    jaws = jaws.filter((j) => j.t >= clock - JAW_STIRS_MS);
+    if (interrupted) {
+      began = clock;
+      jaws = [];
+      return;
+    }
+    const stirred = Math.max(...jaws.map((j) => j.jaw)) - Math.min(...jaws.map((j) => j.jaw)) >= JAW_STIRS;
+    if (voice.active && stirred) {
       speaking.push(face.jawOpen);
       spokeFor += elapsed;
       spokeAt = clock;
     }
-    progress = Math.min(1, spokeFor / SPEECH_ENOUGH);
-    const finished = spokeFor >= SPEECH_ENOUGH && clock - spokeAt >= SPEECH_QUIET;
+    // Hearing the words is the only sure sign they've been said. Without a recogniser, go by the sound and the jaw.
+    const all = said.size === WORDS.length;
+    progress = all ? 1 : recognising ? said.size / WORDS.length : Math.min(1, spokeFor / SPEECH_ENOUGH);
+    const finished = all || (!recognising && spokeFor >= SPEECH_ENOUGH && clock - spokeAt >= SPEECH_QUIET);
     if (!finished && clock - began < SPEECH_TIMEOUT) return;
     const measured = speaking.length > 0 ? percentile(speaking, 0.95) : assumedSpeech();
     jaw = { ...jaw, speech: Math.min(jaw.open, Math.max(jaw.rest, measured)) };
@@ -324,7 +347,15 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
   }
 
   return {
-    face(t, face, voice) {
+    heard(word) {
+      if (step !== 'speech' || said.has(word)) return;
+      said.add(word);
+      began = clock; // they're getting there, so there's no hurry
+    },
+    listening(on) {
+      recognising = on;
+    },
+    face(t, face, voice, interrupted = false) {
       const elapsed = Math.min(100, Math.max(0, t - last));
       last = t;
       if (!face.tracked) return;
@@ -332,18 +363,25 @@ export function createCalibrator(start: Ms, { paintWith, mic, centre, previous }
       if (step === 'centre') centreStep(face);
       else if (step === 'corners') cornerStep(face);
       else if (step === 'gesture') gestureStep(face);
-      else if (step === 'speech') speechStep(face, voice, elapsed);
+      else if (step === 'speech') speechStep(face, voice, elapsed, interrupted);
     },
     progress() {
       const prompts: Record<CalibrationStep, string> = {
         centre: 'Point your nose at the dot and hold still',
         corners: index === 0 ? 'Turn your head to each corner, as far as is comfortable' : 'And the next corner',
         gesture: eyebrows ? 'Face the dot. Raise your eyebrows, then relax. Twice' : 'Face the dot. Open your mouth, then close it. Twice',
-        speech: 'Say teal, coral, navy',
+        speech: `Say ${WORDS.join(', ')}`,
         done: 'Ready',
       };
       const dot = step === 'corners' ? CORNERS[index].dot : step === 'centre' || step === 'gesture' ? centre : null;
-      return { step, index, progress: step === 'done' ? 1 : progress, prompt: prompts[step], dot };
+      return {
+        step,
+        index,
+        progress: step === 'done' ? 1 : progress,
+        prompt: prompts[step],
+        dot,
+        ...(step === 'speech' && { words: WORDS.map((word) => ({ word, heard: said.has(word) })) }),
+      };
     },
     get neutral() {
       return step === 'centre' ? null : neutral;

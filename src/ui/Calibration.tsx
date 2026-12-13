@@ -3,21 +3,25 @@ import type { CalibrationProgress, CalibrationStep, PaintWith } from '../core/ty
 import { Control } from './Control';
 import { Dot } from './Dot';
 import { Icon } from './Icon';
-import { useUi } from './context';
+import { useShell, useUi } from './context';
 import { ICONS } from './icons';
+import { statusOf, voiceHint } from './words';
 
 const STEPS: readonly CalibrationStep[] = ['centre', 'corners', 'gesture', 'speech'];
 
 export function Calibration() {
   const calibration = useUi((ui) => ui.calibration);
   const paintWith = useUi((ui) => ui.settings.paintWith);
+  const trouble = useTrouble();
   return (
     <div className="calibration">
-      {calibration && (
+      {calibration && <Steps {...calibration} />}
+      {/* Nothing moves on while the camera can't see them, so that has to be said first. */}
+      <h1 data-stuck={trouble ? '' : undefined}>{trouble ?? calibration?.prompt ?? 'Getting ready'}</h1>
+      {calibration && !trouble && (
         <>
-          <Steps {...calibration} />
-          <h1>{calibration.prompt}</h1>
           {calibration.step === 'gesture' && <Demonstration paintWith={paintWith} />}
+          {calibration.words && <Words words={calibration.words} />}
           {calibration.dot && (
             <div className="spot" style={{ left: `${calibration.dot.x * 100}%`, top: `${calibration.dot.y * 100}%` }}>
               <Dot progress={calibration.progress} />
@@ -25,9 +29,23 @@ export function Calibration() {
           )}
         </>
       )}
-      <Control of="back" icon={ICONS.back} />
+      <div className="ways-out">
+        <Control of="home" icon={ICONS.home} />
+        <Control of="back" icon={ICONS.back} />
+      </div>
     </div>
   );
+}
+
+function useTrouble(): string | null {
+  const source = useShell((shell) => shell.source);
+  const camera = useShell((shell) => shell.camera);
+  const fit = useShell((shell) => shell.fit);
+  const replaying = useShell((shell) => shell.replaying);
+  if (replaying) return null;
+  const { text, stuck } = statusOf('ready', { source, camera });
+  if (stuck) return text;
+  return fit === 'none' ? 'Can\'t see your face' : null;
 }
 
 function Steps({ step, index, progress }: CalibrationProgress) {
@@ -39,6 +57,25 @@ function Steps({ step, index, progress }: CalibrationProgress) {
         return <li key={name} style={{ '--done': done } as CSSProperties} />;
       })}
     </ol>
+  );
+}
+
+/** Ticked off as they're heard, which is also how someone finds out that their voice works here. */
+function Words({ words }: { words: NonNullable<CalibrationProgress['words']> }) {
+  const voice = useShell((shell) => shell.voice);
+  const hint = voiceHint(voice);
+  return (
+    <div className="words-to-say">
+      <ul>
+        {words.map(({ word, heard }) => (
+          <li key={word} data-heard={heard || undefined}>
+            {word}
+            {heard && <Icon drawing={ICONS.done} />}
+          </li>
+        ))}
+      </ul>
+      {hint && <p>{hint}</p>}
+    </div>
   );
 }
 

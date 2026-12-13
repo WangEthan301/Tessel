@@ -1,3 +1,4 @@
+import type { FaceFit } from '../core/head/faceFit';
 import type { TileDoc } from '../core/types';
 import { drawThumbnail } from '../render/cloth';
 import { createCursor } from '../render/cursor';
@@ -134,7 +135,15 @@ export function createPainter(app: App): Painter {
 
     attachMesh(canvas) {
       const ctx = canvas.getContext('2d')!;
-      return attach(() => drawMesh(ctx, app, canvas.width / (canvas.clientWidth || 1)), [canvas]);
+      let points: Float32Array | null = null;
+      let fit: FaceFit | null = null;
+      return attach((resized) => {
+        // The screen is drawn twice for every picture from the camera.
+        if (!resized && points === app.mesh() && fit === app.shell().fit) return;
+        points = app.mesh();
+        fit = app.shell().fit;
+        drawMesh(ctx, app, canvas.width / (canvas.clientWidth || 1));
+      }, [canvas]);
     },
 
     attachCursor(element) {

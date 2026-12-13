@@ -31,7 +31,7 @@ function calibrate(person: Person = {}) {
   const p = { rest: [1, 0, 0, 0] as Quat, left: 18, right: 16, up: 11, down: 12, jawRest: 0.03, jawOpen: 0.55, speech: 0.22, opensMouth: true, speaks: true, still: 0.25, paintWith: 'mouth' as PaintWith, mic: true, tips: 0, opens: Infinity, glance: { yaw: 0, pitch: 0 }, glitches: 0, hidden: 0, turns: Infinity, seed: 5, ...person };
   const random = mulberry32(p.seed);
   const normal = () => Math.sqrt(-2 * Math.log(random() + 1e-12)) * Math.cos(2 * Math.PI * random());
-  const calibrator = createCalibrator(0, { paintWith: p.paintWith, mic: p.mic, centre: { x: 0.36, y: 0.48 }, previous: DEFAULT_CALIBRATION });
+  const calibrator = createCalibrator(0, { paintWith: p.paintWith, mic: () => p.mic, centre: { x: 0.36, y: 0.48 }, previous: DEFAULT_CALIBRATION });
   let yaw = 0, pitch = 0, t = 0, stepped = 0, asked = 0, before = '';
   const steps: string[] = [];
   const waits: Record<string, number> = {};
@@ -174,6 +174,55 @@ describe('calibration', () => {
   test('keeps resting and open apart for someone whose mouth rests open', () => {
     const { result } = calibrate({ jawRest: 0.48, opensMouth: false });
     expect(result.jaw.open - result.jaw.rest).toBeGreaterThan(0.0999);
+  });
+});
+
+describe('asking for three colours', () => {
+  const silence: VoiceState = { active: false, onset: null, lastLoud: null, levelDb: -70, floorDb: -70 };
+  const sound = { ...silence, active: true };
+
+  /** Someone who has got as far as being asked to speak. */
+  function asked({ recognising = false } = {}) {
+    const c = createCalibrator(0, { paintWith: 'mouth', mic: () => true, centre: { x: 0.5, y: 0.5 }, previous: DEFAULT_CALIBRATION });
+    c.listening(recognising);
+    let t = 0;
+    const frame = (jawOpen: number, voice = silence, interrupted = false) => c.face((t += 33), { tracked: true, head: [1, 0, 0, 0], jawOpen, browUp: 0 }, voice, interrupted);
+    for (let i = 0; c.progress().step !== 'speech' && t < 60_000; i++) frame(c.progress().step === 'gesture' && i % 40 < 20 ? 0.5 : 0.02);
+    const during = (ms: number, act: (i: number) => void) => { for (let i = 0; i * 33 < ms; i++) act(i); };
+    const talk = (i: number) => frame(0.02 + 0.15 * Math.abs(Math.sin(i / 2)), sound);
+    return { c, frame, during, talk };
+  }
+
+  test('a noisy room, or Tessel reading the question out, is not an answer', () => {
+    const { c, frame, during } = asked();
+    during(800, () => frame(0.02)); // their mouth has only just closed
+    during(5000, () => frame(0.02, sound)); // the television
+    during(8000, (i) => frame(0.02 + 0.15 * Math.abs(Math.sin(i / 2)), sound, true)); // they are practising while it talks
+    during(8000, () => frame(0.02, sound));
+    expect(c.progress()).toMatchObject({ step: 'speech', progress: 0 });
+  });
+
+  test('waits for the words themselves when it can recognise them, and ticks them off in any order', () => {
+    const { c, during, talk, frame } = asked({ recognising: true });
+    during(4000, talk); // asking somebody else what to say
+    during(4000, () => frame(0.02));
+    expect(c.progress().step).toBe('speech');
+    c.heard('navy');
+    c.heard('navy');
+    expect(c.progress().words).toEqual([{ word: 'teal', heard: false }, { word: 'coral', heard: false }, { word: 'navy', heard: true }]);
+    during(9000, () => frame(0.02));
+    c.heard('teal');
+    during(9000, () => frame(0.02));
+    expect(c.progress()).toMatchObject({ step: 'speech' });
+    c.heard('coral');
+    frame(0.02);
+    expect(c.result()?.jaw.speech).toBeGreaterThan(0.1);
+  });
+
+  test('and nobody who cannot speak is kept there', () => {
+    const { c, during, frame } = asked({ recognising: true });
+    during(12_500, () => frame(0.02));
+    expect(c.result()).not.toBeNull();
   });
 });
 

@@ -59,7 +59,7 @@ export function Recentring() {
     <div className="over recentring">
       <div className="spot">
         <Dot progress={progress} />
-        <p>Look at the dot and hold still</p>
+        <p>Point your nose at the dot and hold still</p>
       </div>
     </div>
   );
@@ -79,11 +79,12 @@ export function Coach() {
 }
 
 export function ReplayMarker({ floating = false }: { floating?: boolean }) {
+  const { app } = useTessel();
   return (
-    <div className="replay" data-floating={floating || undefined}>
+    <button type="button" className="replay" data-floating={floating || undefined} onClick={() => app.stopReplay()}>
       <strong>REPLAY</strong>
-      <span>Press Escape to stop</span>
-    </div>
+      <span>Click to stop</span>
+    </button>
   );
 }
 

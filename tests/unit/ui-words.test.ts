@@ -44,7 +44,8 @@ describe('the state', () => {
 
   it('says where speech is going', () => {
     expect(voiceText({ voice: 'listening', voiceSource: 'cloud' })).toBe('Voice through Google');
-    expect(voiceText({ voice: 'downloading', voiceSource: null })).toBe('Getting voice ready');
+    expect(voiceText({ voice: 'downloading', voiceSource: null })).toBe('Downloading voice (60 MB)');
+    expect(voiceText({ voice: 'click', voiceSource: null })).toBe('Click anywhere to add voice');
     expect(voiceText({ voice: 'blocked', voiceSource: null })).toBe('Voice not available');
   });
 

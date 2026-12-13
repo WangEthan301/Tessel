@@ -13,11 +13,12 @@ mkdirSync(out, { recursive: true });
 const SIZES = { laptop: [1280, 720], squat: [1280, 632], small: [1024, 600], large: [1920, 1080], tall: [1024, 768] };
 const EVERY = Object.keys(SIZES);
 
-const calibration = (step, prompt, dot, index = 0, progress = 0.6) => ({ ui: { screen: 'calibration', calibration: { step, index, progress, prompt, dot } } });
+const calibration = (step, prompt, dot, index = 0, progress = 0.6, shell = {}) => ({ ui: { screen: 'calibration', calibration: { step, index, progress, prompt, dot, ...(step === 'speech' && { words: [{ word: 'teal', heard: true }, { word: 'coral', heard: false }, { word: 'navy', heard: false }] }) } }, shell });
 const said = (heard, kind, label) => ({ t: 5, heard, kind, label });
 
 const STATES = {
-  welcome: { shell: { stage: 'welcome' }, sizes: EVERY },
+  welcome: { ui: { screen: 'home' }, shell: { stage: 'welcome', camera: 'off' }, sizes: EVERY },
+  'welcome-camera': { ui: { screen: 'home' }, shell: { fit: 'closer' }, sizes: ['laptop', 'squat'], aim: 'start:camera' },
   editor: { sizes: EVERY, aim: 'fill' },
   'editor-dwell': {
     ui: { preview: 'tote', tool: 'fill', symmetry: 'both', caption: said('mirror both', 'command', 'Mirror both') },
@@ -52,11 +53,13 @@ const STATES = {
   'gallery-replay': { ui: { screen: 'gallery' }, shell: { replaying: true } },
   settings: { ui: { screen: 'settings' }, sizes: EVERY, aim: 'set:voice-cloud' },
   'settings-chosen': { ui: { screen: 'settings', settings: { dwellMs: 500, voice: 'cloud' } }, aim: 'set:paint-mouth' },
-  'calibration-centre': { ...calibration('centre', 'Look at the dot and hold still', { x: 0.364, y: 0.48 }), sizes: EVERY },
-  'calibration-corners': calibration('corners', 'Turn your head towards the dot, as far as is comfortable', { x: 0.9, y: 0.12 }, 1),
-  'calibration-gesture': { ...calibration('gesture', 'Open your mouth, then close it', null, 1), sizes: ['laptop', 'small'] },
-  'calibration-speech': calibration('speech', 'Say \u201cpaint it coral and show me the tote\u201d', null),
-  recentring: { ui: { recentring: true }, sizes: EVERY },
+  'calibration-centre': { ...calibration('centre', 'Point your nose at the dot and hold still', { x: 0.364, y: 0.48 }, 0, 0.6, { fit: 'back' }), sizes: EVERY },
+  'calibration-corners': { ...calibration('corners', 'Turn your head to each corner, as far as is comfortable', { x: 0.96, y: 0.96 }, 2), sizes: EVERY },
+  'calibration-gesture': { ...calibration('gesture', 'Face the dot. Open your mouth, then close it. Twice', { x: 0.364, y: 0.48 }, 1), sizes: ['laptop', 'small'] },
+  'calibration-speech': { ...calibration('speech', 'Say teal, coral, navy', null, 0, 0.3, { voice: 'downloading', voiceSource: null }), sizes: ['laptop', 'small'] },
+  'calibration-lost': { ...calibration('centre', 'Point your nose at the dot', { x: 0.364, y: 0.48 }, 0, 0.2, { fit: 'none' }), sizes: ['laptop', 'small'] },
+  'editor-closer': { ui: { tileInches: 12 }, shell: { fit: 'closer', voice: 'click', voiceSource: null }, sizes: ['laptop', 'small'] },
+  recentring: { ui: { recentring: 0.4 }, sizes: EVERY },
   paused: { ui: { paused: true }, sizes: ['laptop', 'small'], aim: 'resume' },
   confirm: { ui: { confirm: 'clear' }, sizes: ['laptop', 'small'], aim: 'no' },
 };

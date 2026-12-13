@@ -14,6 +14,7 @@ export function Gallery() {
   return (
     <div className="gallery">
       <header className="header">
+        <Control of="home" icon={ICONS.home} />
         <Control of="back" icon={ICONS.back} />
         <Control of="new" icon={ICONS.new} />
         <StatusLine />

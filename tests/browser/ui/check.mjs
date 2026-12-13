@@ -8,10 +8,12 @@ import { ROOT } from '../lib.mjs';
 
 const SIZES = [[1280, 720], [1280, 632], [1024, 600], [1024, 768], [1366, 768], [1440, 900], [1920, 1080], [800, 450]];
 const SCREENS = {
-  editor: [{}, 35],
-  swapping: [{ swapFrom: 3 }, 35],
-  gallery: [{ screen: 'gallery' }, 12],
-  settings: [{ screen: 'settings' }, 16],
+  home: [{ screen: 'home' }, 4],
+  editor: [{}, 36],
+  swapping: [{ swapFrom: 3 }, 36],
+  gallery: [{ screen: 'gallery' }, 13],
+  settings: [{ screen: 'settings' }, 17],
+  calibration: [{ screen: 'calibration', calibration: { step: 'centre', index: 0, progress: 0.5, prompt: 'Point your nose at the dot and hold still', dot: { x: 0.364, y: 0.48 } } }, 2],
   paused: [{ paused: true }, 1],
   confirm: [{ confirm: 'clear' }, 2],
 };

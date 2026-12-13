@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { COMMANDS, PALETTE_KEYS, RAIL, TABS, TOGGLES, commandKey, findCommand, type Mode } from '../../src/core/commands';
 import { normalise } from '../../src/core/voice/text';
 
-const MODES: Mode[] = ['editor', 'gallery', 'settings', 'calibration', 'dialog', 'paused'];
+const MODES: Mode[] = ['home', 'editor', 'gallery', 'settings', 'calibration', 'dialog', 'paused'];
 const keyOf = (c: (typeof COMMANDS)[number]) => commandKey(c.id, c.arg);
 
 test('every command has its own id and arg, and somewhere to use it', () => {

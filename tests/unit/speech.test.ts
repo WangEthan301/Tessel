@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { VoiceStatus } from '../../src/app/contract';
 import type { Transcript } from '../../src/core/types';
-import { startSpeech, type RecogniserClass, type SpeechOptions } from '../../src/io/speech';
+import { fetchVoice, startSpeech, type RecogniserClass, type SpeechOptions } from '../../src/io/speech';
 
 /** A stand-in for Chrome's recogniser that the test drives by hand. */
 class Fake {
@@ -85,11 +85,80 @@ describe('on this computer', () => {
     expect(Fake.all).toEqual([]);
   });
 
-  test('gives up on a download that never finishes', async () => {
+  test('owns up to a download that never finishes, and asks again', async () => {
     Fake.state = 'downloadable';
-    Fake.install = () => new Promise(() => {});
+    let asked = 0;
+    Fake.install = () => new Promise(() => void asked++);
     listen();
     await vi.advanceTimersByTimeAsync(5 * 60_000 + 10);
+    expect(states[states.length - 1]).toBe('failed');
+    Fake.state = 'available'; // it got there in the end
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked).toBe(1);
+    expect(states[states.length - 1]).toBe('listening');
+  });
+
+  test('tries a failed download again by itself', async () => {
+    Fake.state = 'downloadable';
+    const answers = [false, false, true];
+    Fake.install = async () => answers.shift()!;
+    listen();
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(answers).toEqual([]);
+    expect(states[states.length - 1]).toBe('listening');
+  });
+
+  test('says so in a browser that has no recogniser at all', () => {
+    startSpeech({ source: 'device', track, phrases: [], onTranscript: () => {}, onStatus: (s) => states.push(s) }, null);
+    expect(states).toEqual(['unsupported']);
+  });
+
+  test('when Chrome will not fetch it without a click, says so and takes the next one', async () => {
+    Fake.state = 'downloadable';
+    const page = new EventTarget();
+    vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+    vi.stubGlobal('removeEventListener', page.removeEventListener.bind(page));
+    let clicked = false;
+    Fake.install = async () => {
+      if (!clicked) throw Object.assign(new Error('Requires handling a user gesture'), { name: 'NotAllowedError' });
+      return true;
+    };
+    listen();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(states).toEqual(['checking', 'downloading', 'click']);
+    clicked = true;
+    page.dispatchEvent(new Event('pointerup'));
+    await settle();
+    expect(states.slice(3)).toEqual(['downloading', 'listening']);
+    vi.unstubAllGlobals();
+  });
+
+  test('can have it fetched from a click, before there is a microphone', async () => {
+    const fetch = () => fetchVoice(Fake as unknown as RecogniserClass);
+    expect(await fetch()).toBe('ready');
+    Fake.state = 'downloadable';
+    expect(await fetch()).toBe('ready');
+    Fake.install = async () => false;
+    expect(await fetch()).toBe('failed');
+    Fake.install = async () => { throw Object.assign(new Error(), { name: 'NotAllowedError' }); };
+    expect(await fetch()).toBe('needs a click');
+    Fake.state = 'unavailable';
+    expect(await fetch()).toBe('impossible');
+    expect(await fetchVoice(null)).toBe('impossible');
+  });
+
+  test('believes it when Chrome says the language is missing, but not the first time', async () => {
+    listen();
+    for (let i = 0; i < 3; i++) {
+      await vi.advanceTimersByTimeAsync(10_000);
+      last().onerror?.({ error: 'language-not-supported' });
+    }
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(Fake.all).toHaveLength(4);
+    expect(states[states.length - 1]).toBe('listening');
+    last().onerror?.({ error: 'language-not-supported' });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(Fake.all).toHaveLength(4);
     expect(states[states.length - 1]).toBe('unavailable');
   });
 

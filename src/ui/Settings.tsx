@@ -82,6 +82,7 @@ export function Settings() {
   return (
     <div className="settings">
       <header className="header">
+        <Control of="home" icon={ICONS.home} />
         <Control of="back" icon={ICONS.back} />
         <StatusLine />
       </header>

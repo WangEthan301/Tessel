@@ -4,7 +4,7 @@ import { DEFAULT_TUNING } from '../../src/core/settings';
 import { createMatcher, phrasesFor, type MatchResult } from '../../src/core/voice/matcher';
 import { normalise } from '../../src/core/voice/text';
 
-const MODES: Mode[] = ['editor', 'gallery', 'settings', 'calibration', 'dialog', 'paused'];
+const MODES: Mode[] = ['home', 'editor', 'gallery', 'settings', 'calibration', 'dialog', 'paused'];
 const matcher = createMatcher(() => DEFAULT_TUNING);
 
 /** The commands that ran, or the kind of result when none did. */

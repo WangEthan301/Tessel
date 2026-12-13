@@ -9,7 +9,7 @@ import type { CommandId } from './types';
  * The words on a button are always also the words that trigger it.
  */
 
-export type Mode = 'editor' | 'gallery' | 'settings' | 'calibration' | 'dialog' | 'paused';
+export type Mode = 'home' | 'editor' | 'gallery' | 'settings' | 'calibration' | 'dialog' | 'paused';
 
 /**
  * How to reach a command without speaking.
@@ -17,6 +17,7 @@ export type Mode = 'editor' | 'gallery' | 'settings' | 'calibration' | 'dialog' 
  * eyebrows. automatic: it happens by itself.
  */
 export type Reach =
+  | 'home'
   | 'palette'
   | 'rail'
   | 'tabs'
@@ -170,7 +171,12 @@ export const COMMANDS: readonly CommandDef[] = [
   def('settings', undefined, 'Settings', 'KeyL', 'rail', { modes: ['editor', 'gallery'], say: ['open settings', 'show settings'], misheard: ['setting', 'sittings'] }),
   def('back', undefined, 'Back', 'Escape', 'screen', { modes: ['editor', 'gallery', 'settings', 'calibration'], say: ['go back', 'close'], misheard: ['bach', 'bak'] }),
 
-  def('calibrate', undefined, 'Calibrate', 'KeyK', 'settings', { modes: ANYWHERE, say: ['recalibrate', 'calibrate again'], misheard: ['calibrates', 'calibrated', 'celebrate'] }),
+  def('home', undefined, 'Home', 'Home', 'topbar', { modes: ['editor', 'gallery', 'settings', 'calibration'], say: ['go home', 'home page', 'landing page', 'start page'], misheard: ['homes', 'hone', 'go hone'] }),
+  def('start', 'camera', 'Start with my camera', 'KeyS', 'home', { modes: ['home'], say: ['start', 'start with camera', 'use my camera', 'open studio'], misheard: ['start with my cameras', 'starts'] }),
+  def('start', 'demo', 'Watch a demo', 'KeyT', 'home', { modes: ['home'], say: ['watch demo', 'watch the demo', 'demo', 'show demo'], misheard: ['watch a demos', 'demos', 'watch a memo'] }),
+  def('start', 'mouse', 'Use a mouse', 'KeyM', 'home', { modes: ['home'], say: ['mouse', 'use mouse', 'use my mouse'], misheard: ['use a house'] }),
+
+  def('calibrate', undefined, 'Calibrate', 'KeyK', 'settings', { modes: ['home', ...ANYWHERE, 'calibration'], say: ['recalibrate', 'calibrate again'], misheard: ['calibrates', 'calibrated', 'celebrate'] }),
   def('set', 'paint-mouth', 'Paint with mouth', 'Digit1', 'settings', { modes: ['settings'], say: ['use mouth', 'use my mouth'] }),
   def('set', 'paint-eyebrows', 'Paint with eyebrows', 'Digit2', 'settings', { modes: ['settings'], say: ['use eyebrows', 'use my eyebrows'] }),
   def('set', 'paint-voice', 'Paint with voice', 'Digit3', 'settings', { modes: ['settings'], say: ['use voice', 'use my voice'] }),

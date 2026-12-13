@@ -68,6 +68,7 @@ export function createFakeApp(startUi: UiStart, startShell: Partial<Shell>): Fak
     stage: 'running',
     source: 'camera',
     camera: 'live',
+    fit: 'good',
     voice: 'listening',
     voiceSource: 'device',
     designs: designs.slice(0, 8),
@@ -129,6 +130,8 @@ export function createFakeApp(startUi: UiStart, startShell: Partial<Shell>): Fak
       case 'gallery':
       case 'settings':
         return setUi({ screen: id });
+      case 'home':
+        return setUi({ screen: 'home' });
       case 'back':
       case 'open':
       case 'new':

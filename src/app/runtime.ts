@@ -1,5 +1,6 @@
 import { commandKey, GALLERY_PAGE, type Mode } from '../core/commands';
 import { createEngine } from '../core/engine';
+import { createFaceFit } from '../core/head/faceFit';
 import { PALETTE } from '../core/palette';
 import { ALMOST } from '../core/tile/starters';
 import { coloursUsed, createDoc } from '../core/tile/tile';
@@ -11,13 +12,14 @@ import { openDevices, type Opened } from '../io/devices';
 import { listenForKeys } from '../io/keys';
 import { openMic, type Mic } from '../io/mic';
 import { prepareVoices, speak } from '../io/speak';
-import { startSpeech, type Speech } from '../io/speech';
+import { fetchVoice, startSpeech, type Speech } from '../io/speech';
 import { createStore } from '../io/storage';
 import { createTracker, type Tracker } from '../io/tracker';
 import { keepAwake } from '../io/wakeLock';
 import { CAPTURE } from '../replay/capture';
 import { play, project, sessionFromJson, sessionToJson, type Session } from '../replay/session';
 import type { App, CameraStatus, Shell, Stats, VoiceStatus } from './contract';
+import { addressOf, routeFor, routeOf, TITLES, type Route } from './routes';
 
 /** Tessel's own sounds reach the microphone a little after they're played. */
 const ECHO_MS = 80;
@@ -44,7 +46,7 @@ export function createRuntime(): App {
   const latest = store.designs().find((d) => !d.starter)?.doc ?? createDoc(newId());
   let calibration: Calibration | null = store.calibration();
   // "?design=almost" opens a flower that is a line or two from finished.
-  const live: Engine = createEngine({ doc: asked.get('design') === 'almost' ? { ...ALMOST, id: newId() } : latest, settings: store.settings(), calibration });
+  const live: Engine = createEngine({ doc: asked.get('design') === 'almost' ? { ...ALMOST, id: newId() } : latest, settings: store.settings(), calibration, screen: 'home' });
   /** The live engine, or the one a recording is playing through. */
   let engine = live;
   let heldUi = engine.view().ui;
@@ -53,6 +55,7 @@ export function createRuntime(): App {
     stage: 'welcome',
     source: 'camera',
     camera: 'off',
+    fit: 'none',
     voice: 'off',
     voiceSource: null,
     ...galleryPage(0),
@@ -78,10 +81,13 @@ export function createRuntime(): App {
   let layout: Layout = { width: innerWidth, height: innerHeight, tile: null, controls: [] };
   let fedAt: Ms = 0;
   let recording: { session: Session; from: Ms } | null = null;
-  let replay: { stop(): void; layout: Layout } | null = null;
+  /** `then` is what to go back to afterwards. */
+  let replay: { stop(): void; layout: Layout; then: Partial<Shell> } | null = null;
   let introduced = false;
   /** Counts up every time the microphone is wanted, or not wanted any more, so that a late answer can be told from a current one. */
   let hearing = 0;
+  /** The same for the camera. */
+  let watching = 0;
   let reopening = false;
   let failures = 0;
   let restart: ReturnType<typeof setTimeout> | undefined;
@@ -110,8 +116,8 @@ export function createRuntime(): App {
         setShell({ announcement: { text: effect.text, n: shell.announcement.n + 1 } });
         if (effect.speak && engine.view().ui.settings.sounds) {
           speak(effect.text, (speaking) => {
-            // Roughly how long it takes to say, so Tessel doesn't listen to itself.
-            if (speaking) feed({ k: 'mask', t: now(), until: now() + 300 + effect.text.length * 60 });
+            // Roughly how long it takes to say, so Tessel doesn't listen to itself, and then a moment for the echo.
+            feed({ k: 'mask', t: now(), until: now() + (speaking ? 300 + effect.text.length * 80 : 300) });
           });
         }
         break;
@@ -120,6 +126,13 @@ export function createRuntime(): App {
         break;
       case 'export':
         void exportDesign();
+        break;
+      case 'start':
+        begin(effect.source);
+        break;
+      case 'watch':
+        if (shell.camera === 'off' || shell.source !== 'camera') useCamera();
+        introduced = true; // this is the introduction
         break;
       case 'new':
         feed({ k: 'load', t: now(), doc: createDoc(newId()) });
@@ -171,8 +184,7 @@ export function createRuntime(): App {
     if (settings.pointer === 'head' && before.pointer !== 'head') introduced = false;
     if (shell.source === 'mouse' && settings.pointer === 'head') {
       // They came in with a mouse, and would now like to use their head.
-      setShell({ source: 'camera' });
-      void startCamera();
+      useCamera();
     } else if (shell.source === 'camera' && (settings.voice !== before.voice || (settings.voice !== 'off' && VOICE_LOST.includes(shell.voice)))) {
       // Choosing the same one again is how to say "try again".
       void changeVoice();
@@ -204,6 +216,7 @@ export function createRuntime(): App {
 
   function setShell(patch: Partial<Shell>) {
     shell = { ...shell, ...patch };
+    showAddress();
     listeners.forEach((listener) => listener());
   }
 
@@ -211,6 +224,7 @@ export function createRuntime(): App {
     const { ui } = engine.view();
     if (ui === heldUi) return;
     heldUi = ui;
+    showAddress();
     listeners.forEach((listener) => listener());
   }
 
@@ -219,9 +233,59 @@ export function createRuntime(): App {
     return paused ? 'paused' : confirm ? 'dialog' : screen;
   }
 
+  // ================================================================ pages
+
+  let shown: Route = routeOf(location.pathname, location.search);
+  /** Going somewhere that was asked for, by the address or the Back button, so the address is already right. */
+  let moving = false;
+  /** Nobody asked to go there, so Back shouldn't stop at where they were. */
+  let byItself = false;
+
+  /** Keeps the address in step with what is on screen. */
+  function showAddress() {
+    if (moving) return;
+    const route = routeFor(live.view().ui, shell);
+    if (route === shown) return;
+    const passing = byItself || (shown === 'calibrate' && route !== 'home');
+    history[passing ? 'replaceState' : 'pushState'](null, '', addressOf(route, location.search));
+    shown = route;
+    document.title = TITLES[route];
+  }
+
+  function go(route: Route) {
+    const command = (id: CommandEvent['id'], arg?: string) => feed({ k: 'command', t: now(), command: { id, arg, via: 'key' } });
+    moving = true;
+    stopReplay();
+    const { paused, confirm } = live.view().ui;
+    if (paused) command('resume');
+    if (confirm) command('no');
+    if (route === 'calibrate') command('calibrate');
+    else {
+      if (live.view().ui.screen !== 'home') command('home');
+      if (route === 'demo') {
+        shown = route;
+        document.title = TITLES[route];
+        void startDemo().finally(() => {
+          moving = false;
+          showAddress();
+        });
+        return;
+      }
+      if (route !== 'home') command('start', route === 'mouse' ? 'mouse' : 'camera');
+    }
+    moving = false;
+    shown = route;
+    document.title = TITLES[route];
+    byItself = true;
+    showAddress();
+    byItself = false;
+  }
+
+  window.addEventListener('popstate', () => go(routeOf(location.pathname, location.search)));
+
   // ================================================================ starting
 
-  /** Fetched while the welcome screen is up, so it's there to fall back on if the connection goes. */
+  /** Fetched while the landing page is up, so it's there to fall back on if the connection goes. */
   let demo: Promise<unknown> | null = null;
   function fetchDemo(): Promise<unknown> {
     demo ??= fetch('demo.session.json')
@@ -240,15 +304,27 @@ export function createRuntime(): App {
     else setShell({ trouble: 'The demo could not be loaded. Check the connection and try again.' });
   }
 
-  function start(source: Shell['source']) {
+  function begin(source: Shell['source']) {
     setShell({ trouble: null });
-    if (source === 'demo') {
-      void startDemo();
-      return;
+    if (source === 'demo') void startDemo();
+    else if (source === 'camera') useCamera();
+    else {
+      stopCamera();
+      setShell({ stage: 'running', source });
+      feed({ k: 'settings', t: now(), patch: { pointer: 'system' } });
+      keepAwake();
     }
-    setShell({ stage: 'running', source });
-    if (source === 'mouse') feed({ k: 'settings', t: now(), patch: { pointer: 'system' } });
-    else void startCamera();
+  }
+
+  /** Follows their head from now on. If it already was, makes sure of where the middle is. */
+  function useCamera() {
+    const { source } = shell;
+    setShell({ stage: 'running', source: 'camera' });
+    if (source === 'mouse') feed({ k: 'settings', t: now(), patch: { pointer: store.settings().pointer } });
+    // This is most likely a click, which is what Chrome wants to see before it will fetch this.
+    if (live.view().ui.settings.voice === 'device') void fetchVoice();
+    if (shell.camera === 'off') void startCamera();
+    else introduced = false;
     keepAwake();
   }
 
@@ -257,14 +333,20 @@ export function createRuntime(): App {
   async function startCamera() {
     prepareVoices();
     const request = ++hearing;
+    const turn = ++watching;
     const voice = live.view().ui.settings.voice !== 'off';
     setShell({ camera: 'asking', voice: voice ? 'asking' : 'off' });
     const { camera, microphone } = await openDevices({ video: true, audio: voice });
     if (voice) void microphone.then((opened) => hear(opened, request));
-    await look(await camera);
+    await look(await camera, turn);
   }
 
-  async function look({ stream, problem }: Opened) {
+  /** `turn` is which time of asking this answers. They may have chosen a mouse while the prompt was up. */
+  async function look({ stream, problem }: Opened, turn: number) {
+    if (turn !== watching) {
+      for (const track of stream?.getTracks() ?? []) track.stop();
+      return;
+    }
     setShell({ camera: problem ?? 'starting' });
     if (!stream) return;
     cues ??= createCues();
@@ -276,8 +358,24 @@ export function createRuntime(): App {
       setShell({ camera: 'failed' });
     };
     await video.play();
+    if (turn !== watching) return;
     failures = 0;
     track();
+  }
+
+  /** And the microphone, which is only there to go with it. */
+  function stopCamera() {
+    if (shell.camera === 'off') return;
+    watching++;
+    hearing++;
+    stopTracking();
+    for (const track of (video.srcObject as MediaStream | null)?.getTracks() ?? []) track.stop();
+    video.srcObject = null;
+    mesh = new Float32Array(0);
+    stopListening();
+    stopMic();
+    introduced = false;
+    setShell({ camera: 'off', fit: 'none', voice: 'off', voiceSource: null });
   }
 
   /** There may be nobody there who can press Reload, so whatever was busy, unplugged or refused is tried again. */
@@ -288,7 +386,7 @@ export function createRuntime(): App {
       if (!video.srcObject && (CAMERA_LOST.includes(shell.camera) || (shell.camera === 'blocked' && (await permitted())))) {
         introduced = false; // it may well be pointing somewhere else now
         const { camera } = await openDevices({ video: true, audio: false });
-        await look(await camera);
+        await look(await camera, watching);
       }
     } finally {
       reopening = false;
@@ -309,6 +407,7 @@ export function createRuntime(): App {
   function track() {
     stopTracking();
     let frames = 0;
+    const judge = createFaceFit();
     const next = createTracker({
       // A graphics driver can restart, and then a new tracker is all it takes. If that fails too, the
       // processor is slower but dependable.
@@ -326,6 +425,8 @@ export function createRuntime(): App {
         stats.arrived(inferMs, capturedAt);
         if (++frames === RECOVERED_FRAMES) failures = 0;
         if (shell.camera !== 'live') setShell({ camera: 'live' });
+        const fit = judge(now(), points, video.videoWidth, video.videoHeight);
+        if (fit !== shell.fit) setShell({ fit });
         feed({ k: 'face', t: now(), face: { ...face, capturedAt: capturedAt - origin } });
         if (face.tracked) introduce();
       },
@@ -343,13 +444,15 @@ export function createRuntime(): App {
 
   /**
    * As soon as there's a face: calibrate someone new, and just centre someone who has been here before.
-   * Both begin by waiting for the head to be still.
+   * Both begin by waiting for the head to be still. Not on the landing page, where someone may only be reading.
    */
   function introduce() {
-    if (introduced) return;
+    if (introduced || replay || live.view().ui.screen === 'home') return;
     introduced = true;
     if (live.view().ui.settings.pointer !== 'head') return;
+    byItself = true;
     feed({ k: 'command', t: now(), command: { id: live.view().ui.calibrated ? 'recentre' : 'calibrate', via: 'key' } });
+    byItself = false;
   }
 
   // ================================================================ the microphone
@@ -397,15 +500,20 @@ export function createRuntime(): App {
     speech = startSpeech({
       source,
       track,
-      phrases: [...new Set((['editor', 'gallery', 'settings', 'dialog', 'paused'] as const).flatMap(phrasesFor))],
+      phrases: [...new Set((['home', 'editor', 'gallery', 'settings', 'dialog', 'paused'] as const).flatMap(phrasesFor))],
       onTranscript: (transcript) => feed({ k: 'speech', t: now(), transcript }),
-      onStatus: (voice) => setShell({ voice, voiceSource: voice === 'listening' ? source : null }),
+      onStatus: (voice) => {
+        setShell({ voice, voiceSource: voice === 'listening' ? source : null });
+        feed({ k: 'listening', t: now(), on: voice === 'listening' });
+      },
     });
   }
 
   function stopListening() {
-    speech?.stop();
+    if (!speech) return;
+    speech.stop();
     speech = null;
+    feed({ k: 'listening', t: now(), on: false });
   }
 
   function stopMic() {
@@ -427,7 +535,6 @@ export function createRuntime(): App {
     penDown: () => engine.view().ui.penDown,
     onDebug: () => setShell({ debug: !shell.debug }),
     onCommand: (id, arg) => {
-      if (shell.stage !== 'running') return;
       if (replay) {
         if (id === 'back' || id === 'no') stopReplay();
       } else feed({ k: 'command', t: now(), command: { id, arg, via: 'key' } });
@@ -454,7 +561,7 @@ export function createRuntime(): App {
       return;
     }
     const { doc, ui } = live.view();
-    const inputs: EngineInput[] = [{ k: 'layout', t: 0, layout }, ...retrace(ui).map((command): EngineInput => ({ k: 'command', t: 0, command }))];
+    const inputs: EngineInput[] = [{ k: 'layout', t: 0, layout }, { k: 'listening', t: 0, on: shell.voice === 'listening' }, ...retrace(ui).map((command): EngineInput => ({ k: 'command', t: 0, command }))];
     recording = { from: now(), session: { calibration: ui.calibrated ? calibration : null, settings: ui.settings, doc, inputs } };
     tracker?.compare(true);
     setShell({ recording: true });
@@ -478,10 +585,12 @@ export function createRuntime(): App {
       feed({ k: 'notice', t: now(), text: 'That file isn’t a Tessel recording' });
       return;
     }
-    replay?.stop();
+    stopReplay();
     cues ??= createCues();
     engine = createEngine(session);
+    const { stage, source: before } = shell;
     const playing = {
+      then: { stage, source: before },
       layout: session.inputs.find((i) => i.k === 'layout')?.layout ?? layout,
       stop: play(session.inputs, (input) => {
         if (input.k === 'layout') playing.layout = input.layout;
@@ -500,11 +609,12 @@ export function createRuntime(): App {
 
   function stopReplay() {
     if (!replay) return;
+    const { then } = replay;
     replay.stop();
     replay = null;
     engine = live;
     heldUi = engine.view().ui;
-    setShell({ replaying: false, ...(shell.source === 'demo' ? { stage: 'welcome', source: 'camera' } : {}) });
+    setShell({ replaying: false, ...then });
     feed({ k: 'layout', t: now(), layout });
   }
 
@@ -513,11 +623,15 @@ export function createRuntime(): App {
   const stats = createStats();
 
   // Someone who has been here before has already allowed the camera and shown us how they move. Asking
-  // them to click a button would be asking for the one thing they may not be able to do.
-  if (calibration && !asked.has('source')) {
+  // them to click a button would be asking for the one thing they may not be able to do, so from the
+  // start they can choose one with their head.
+  if (calibration && shown === 'home') {
     permitted().then(
       (yes) => {
-        if (yes && shell.stage === 'welcome') start('camera');
+        if (!yes || shell.stage !== 'welcome') return;
+        setShell({ stage: 'running', source: 'camera' });
+        void startCamera();
+        keepAwake();
       },
       () => {},
     );
@@ -547,7 +661,7 @@ export function createRuntime(): App {
       const { pointer } = engine.view();
       return replay ? project(pointer, pointer.target, replay.layout, layout) : pointer;
     },
-    start,
+    start: (source) => go(source === 'camera' ? 'studio' : source),
     video,
     mesh: () => mesh,
     stats: () => stats.read(),
@@ -559,9 +673,9 @@ export function createRuntime(): App {
     replay: (json) => startReplay(json),
     stopReplay,
   };
-  const source = asked.get('source');
-  if (source === 'camera' || source === 'mouse' || source === 'demo') start(source);
-  else requestIdleCallback(() => void fetchDemo());
+  history.replaceState(null, '', addressOf(shown, location.search));
+  if (shown === 'home') requestIdleCallback(() => void fetchDemo());
+  else go(shown);
   return app;
 }
 

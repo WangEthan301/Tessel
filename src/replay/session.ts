@@ -26,7 +26,7 @@ export function sessionToJson({ calibration, settings, doc, inputs }: Session, r
   }, (_, value) => (typeof value === 'number' && !Number.isInteger(value) ? Number(value.toFixed(6)) : value));
 }
 
-const KINDS = new Set<string>(['face', 'level', 'speech', 'command', 'pointer', 'layout', 'tick', 'load', 'settings', 'calibration', 'mask', 'notice', 'mark'] satisfies EngineInput['k'][]);
+const KINDS = new Set<string>(['face', 'level', 'speech', 'listening', 'command', 'pointer', 'layout', 'tick', 'load', 'settings', 'calibration', 'mask', 'notice', 'mark'] satisfies EngineInput['k'][]);
 
 /** Reads a recording, or gives null if the file isn't one. */
 export function sessionFromJson(json: unknown): Session | null {

@@ -121,6 +121,8 @@ export type EngineInput =
   /** Microphone loudness in dBFS, every 20 ms or so. Never audio. */
   | { k: 'level'; t: Ms; db: number }
   | { k: 'speech'; t: Ms; transcript: Transcript }
+  /** Whether the recogniser is running. Until it says so, nothing anybody says will arrive as words. */
+  | { k: 'listening'; t: Ms; on: boolean }
   | { k: 'command'; t: Ms; command: CommandEvent }
   /** Mouse, or a system-wide head pointer. `down` is the primary button. */
   | { k: 'pointer'; t: Ms; x: number; y: number; down: boolean }
@@ -213,6 +215,8 @@ export interface CalibrationProgress {
   prompt: string;
   /** Where to look, as a fraction of the screen. Null when there is nothing to look at. */
   dot: Point | null;
+  /** Words to say, and whether each has been heard. Only while they are being asked for. */
+  words?: readonly { word: string; heard: boolean }[];
 }
 
 // ---------------------------------------------------------------- settings
@@ -267,7 +271,7 @@ export type SettingsPatch = Partial<Omit<Settings, 'tuning'>> & { tuning?: Parti
 
 // ---------------------------------------------------------------- what the app shows
 
-export type Screen = 'editor' | 'gallery' | 'settings' | 'calibration';
+export type Screen = 'home' | 'editor' | 'gallery' | 'settings' | 'calibration';
 export type PreviewMode = 'tile' | 'fabric' | 'tote' | 'phone' | 'cushion' | 'wallpaper';
 export type Tool = 'paint' | 'eraser' | 'fill' | 'swap';
 
@@ -338,6 +342,10 @@ export type Effect =
   | { e: 'save'; doc: TileDoc }
   | { e: 'export' }
   | { e: 'new' }
+  /** They chose how to begin, on the landing page. */
+  | { e: 'start'; source: 'camera' | 'mouse' | 'demo' }
+  /** The camera is needed now, whatever was being used before. */
+  | { e: 'watch' }
   /** 1-based position on the gallery page that is showing. */
   | { e: 'open'; index: number }
   | { e: 'page'; step: 1 | -1 }
@@ -369,6 +377,8 @@ export type CommandId =
   | 'open'
   | 'page'
   | 'new'
+  | 'home'
+  | 'start'
   | 'back'
   | 'save'
   | 'export'

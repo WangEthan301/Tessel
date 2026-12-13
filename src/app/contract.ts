@@ -1,3 +1,4 @@
+import type { FaceFit } from '../core/head/faceFit';
 import type { Cell, EngineView, Layout, Ms, Point, SettingsPatch, TileDoc, UiState, VoiceSource } from '../core/types';
 
 /**
@@ -19,14 +20,19 @@ export interface SavedDesign {
  */
 export type CameraStatus = 'off' | 'asking' | 'starting' | 'live' | 'blocked' | 'missing' | 'busy' | 'failed';
 
-/** downloading: Chrome is fetching its speech pack, which happens once. unavailable: this browser can't do it. */
-export type VoiceStatus = 'off' | 'asking' | 'checking' | 'downloading' | 'listening' | 'blocked' | 'missing' | 'unavailable' | 'failed';
+/**
+ * downloading: Chrome is fetching its speech pack, which happens once. click: it won't until someone clicks.
+ * unavailable: this browser can't do it on this computer. unsupported: it can't do it at all, as Firefox can't.
+ */
+export type VoiceStatus = 'off' | 'asking' | 'checking' | 'downloading' | 'click' | 'listening' | 'blocked' | 'missing' | 'unavailable' | 'unsupported' | 'failed';
 
 export interface Shell {
-  /** welcome: choosing how to start. running: everything else. */
+  /** Whether a way of working has been chosen yet. Until then neither the camera nor the mouse is in use. */
   readonly stage: 'welcome' | 'running';
   readonly source: 'camera' | 'mouse' | 'demo';
   readonly camera: CameraStatus;
+  /** Whether they're sitting in a good place for it. */
+  readonly fit: FaceFit;
   readonly voice: VoiceStatus;
   /** Where speech is being recognised right now. Null when it isn't. */
   readonly voiceSource: Exclude<VoiceSource, 'off'> | null;
@@ -41,7 +47,7 @@ export interface Shell {
   /** During a guided recording: what to do now, and the cell of a 16 by 16 grid it's about, if it is. */
   readonly prompt: { text: string; cell: Cell | null } | null;
   readonly debug: boolean;
-  /** Why the thing just chosen on the welcome screen didn't start. */
+  /** Why the thing just chosen on the landing screen didn't start. */
   readonly trouble: string | null;
   /** The latest thing to read out to screen readers. `n` changes every time, even if the words don't. */
   readonly announcement: { text: string; n: number };

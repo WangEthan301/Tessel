@@ -56,6 +56,7 @@ export function LastMessage() {
 /** Quiet reminders: where speech goes, and what is in hand. */
 export const Hand = memo(function Hand() {
   const voice = useShell(voiceText);
+  const waiting = useShell((shell) => shell.voice === 'click');
   const replaying = useShell((shell) => shell.replaying);
   const tool = useUi((ui) => ui.tool);
   const colour = useUi((ui) => ui.colour);
@@ -64,7 +65,7 @@ export const Hand = memo(function Hand() {
   if (replaying) return null;
   return (
     <div className="hand">
-      <p>{voice}</p>
+      <p data-waiting={waiting || undefined}>{voice}</p>
       <p className="holding">
         {tool !== 'eraser' && <span className="chip" style={{ background: PALETTE[swapFrom ?? colour].hex }} />}
         {handText(tool, colour, swapFrom)}

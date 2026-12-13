@@ -66,14 +66,14 @@ Keys work too, for a presenter or a helper: `1` to `0` for colours, `Space` for 
 
 ## How it works
 
-- **Following a head.** Tessel works out which way your head is turned from the parts of your face that stay put when your mouth moves. (The face model's own estimate leans on the jawline, so it jumps when you open your mouth.) Straight ahead is the middle of the tile, and your own comfortable range reaches the edges of the screen.
+- **Following a head.** Tessel works out which way your head is turned from the parts of your face furthest from your jaw. Even so, the face model thinks the head tips when the mouth opens, so the pointer stays where it is while your mouth is moving, unless your head goes further than a mouth could account for. Straight ahead is the middle of the tile, and your own comfortable range reaches the edges of the screen.
 - **Telling painting from talking.** Both open the mouth. Painting waits for a quiet, steady moment, about a fifth of a second, and takes itself back if a voice follows. A voice heard while your own mouth is shut must be someone else's, so it only makes painting slower to start. The pointer is held while your mouth moves, because opening it tips your head.
 - **Understanding commands.** A command counts only if it's the whole of what you said, so you can talk to people while you work. When in doubt, nothing happens.
 - **Repeating.** Straight, half-drop and mirror repeats are all turned into one block that repeats plainly. What's on screen, on the products and in the files is always that same block.
 
 ## What has been tested, and what hasn't
 
-More than 500 automated tests cover the logic, many of them driven by a simulated person with a shaky head, a jaw that tips it, and a voice that arrives late. In 5,000 simulated sentences, 9 left a stray mark. The simulated limits include a third of the usual neck movement, a tremor, a mouth that rests open, no voice and no microphone. Another set runs the finished app in Chrome and takes things away from it: the camera, the network, the microphone's permission, the graphics driver.
+More than 570 automated tests cover the logic, many of them driven by a simulated person with a shaky head, a jaw that tips it, and a voice that arrives late. In 5,000 simulated sentences, 9 left a stray mark. The simulated limits include a third of the usual neck movement, a tremor, a mouth that rests open, no voice and no microphone. Another set runs the finished app in Chrome and takes things away from it: the camera, the network, the microphone's permission, the graphics driver.
 
 **Those are simulations.** Tessel has not yet been tried by disabled artists, and they are the ones who will find out what's wrong with it. That's the next step.
 
@@ -85,7 +85,7 @@ npm run test:browser    # the production build in your installed Chrome
 npm run build           # into dist/
 ```
 
-Add `?source=camera`, `?source=mouse` or `?source=demo` to the address to skip the welcome screen, and `&design=almost` to open a flower that one more line will finish.
+The landing page is `/`. The others can be opened directly: `/studio`, `/calibrate`, `/demo` and `/mouse`. Add `?design=almost` to the studio's address to open a flower that one more line will finish.
 
 Press `D` in the app for the debug panel: live readings, every adjustable number, target practice and recording.
 

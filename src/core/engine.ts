@@ -1,5 +1,5 @@
 import { commandKey, findCommand, parseSwapArg, type CommandDef, type Mode } from './commands';
-import { createCalibrator, createSettler, type Calibrator, type Settler } from './head/calibrator';
+import { WORDS, createCalibrator, createSettler, type Calibrator, type Settler } from './head/calibrator';
 import { createPointerMap, type PointerMap } from './head/mapper';
 import { createLeapGuard } from './head/leapGuard';
 import { createOneEuro } from './head/oneEuro';
@@ -146,6 +146,12 @@ interface Stroke {
   began: Ms;
 }
 
+/** Whether a colour was said, going by everything recognisers are known to make of its name. */
+function sounds(colour: string, text: string): boolean {
+  const { label, say, misheard } = findCommand('colour', colour)!;
+  return [label, ...say, ...misheard].some((phrase) => ` ${text} `.includes(` ${normalise(phrase)} `));
+}
+
 const labels = (commands: readonly Matched[]) => commands.map((c) => c.label).join(', ');
 const sameCommand = (a: Matched, b: Matched | undefined) => b !== undefined && a.id === b.id && a.arg === b.arg;
 
@@ -153,6 +159,8 @@ export interface EngineOptions {
   doc: TileDoc;
   settings?: Settings;
   calibration?: Calibration | null;
+  /** Where to begin. Recordings begin in the editor. */
+  screen?: Screen;
 }
 
 export function createEngine(options: EngineOptions): Engine {
@@ -161,7 +169,7 @@ export function createEngine(options: EngineOptions): Engine {
   let layout: Layout = { width: 1280, height: 720, tile: null, controls: [] };
   let tileRect: Rect | null = null; // the last tile shown, so the pointer feels the same on every screen
   let settings = options.settings ?? DEFAULT_SETTINGS;
-  let screen: Screen = 'editor';
+  let screen: Screen = options.screen ?? 'editor';
   let returnTo: Screen = 'editor';
   let preview: PreviewMode = 'tile';
   let previewSince: Ms = 0;
@@ -236,6 +244,9 @@ export function createEngine(options: EngineOptions): Engine {
   /** Whether a command has ever been given by voice, so it can be relied on. */
   let speaks = false;
   let pending: { texts: string[]; t: Ms } | null = null;
+  let recognising = false;
+  /** Tessel is making a sound until then. */
+  let soundingUntil: Ms = 0;
 
   // ---- calibration
   let calibrator: Calibrator | null = null;
@@ -266,6 +277,10 @@ export function createEngine(options: EngineOptions): Engine {
         break;
       case 'speech':
         onSpeech(input.transcript);
+        break;
+      case 'listening':
+        recognising = input.on;
+        calibrator?.listening(recognising);
         break;
       case 'command':
         if (input.command.via === 'click') dwell.lock(commandKey(input.command.id, input.command.arg));
@@ -305,6 +320,7 @@ export function createEngine(options: EngineOptions): Engine {
         break;
       case 'mask':
         voice.mask(input.until);
+        soundingUntil = Math.max(soundingUntil, input.until);
         break;
       case 'notice':
         say(input.text);
@@ -709,6 +725,8 @@ export function createEngine(options: EngineOptions): Engine {
 
   function onSpeech({ utterance: id, texts, final }: Transcript) {
     if (settings.voice === 'off') return;
+    recognising = true; // whatever it may have said
+    if (calibrator) for (const word of WORDS) if (texts.some((text) => sounds(word, normalise(text)))) calibrator.heard(word);
     const { onset, lastLoud } = voice.state;
     if (id === utterance) {
       // More of the same utterance. If they paused and spoke again, that's when they began on the new part.
@@ -949,6 +967,21 @@ export function createEngine(options: EngineOptions): Engine {
         putAway();
         effects.push({ e: 'new' });
         break;
+      case 'home':
+        putAway();
+        cancelSwap();
+        stopCalibrating();
+        goTo('home');
+        break;
+      case 'start':
+        if (arg === 'mouse' && (via === 'dwell' || via === 'voice')) {
+          // Then nothing would follow their head any more, and that may be all they have.
+          say('Choose that one with the mouse itself');
+          break;
+        }
+        if (arg !== 'demo') goTo('editor');
+        effects.push({ e: 'start', source: arg as 'camera' | 'mouse' | 'demo' });
+        break;
       case 'save':
         save();
         say('Saved');
@@ -965,7 +998,7 @@ export function createEngine(options: EngineOptions): Engine {
           settlingSince = t;
           resting = [];
           interrupt();
-          effects.push({ e: 'announce', text: 'Look at the dot and hold still' });
+          effects.push({ e: 'announce', text: 'Point your nose at the dot and hold still' });
         }
         break;
       case 'calibrate':
@@ -1052,13 +1085,16 @@ export function createEngine(options: EngineOptions): Engine {
   }
 
   function leave() {
-    if (calibrator) {
-      forgetSpeech();
-      say('Calibration stopped');
-    }
     const next = screen === 'calibration' ? returnTo : 'editor';
-    calibrator = null;
+    stopCalibrating();
     goTo(next);
+  }
+
+  function stopCalibrating() {
+    if (!calibrator) return;
+    forgetSpeech();
+    say('Calibration stopped');
+    calibrator = null;
   }
 
   /** The screen is about to change under the pointer, so whatever was in progress no longer makes sense. */
@@ -1149,19 +1185,21 @@ export function createEngine(options: EngineOptions): Engine {
   // ================================================================ calibration
 
   function startCalibration() {
-    returnTo = screen === 'calibration' ? 'editor' : screen;
+    if (screen !== 'calibration') returnTo = screen;
     settler = null;
     const centre = tileRect
       ? { x: (tileRect.x + tileRect.w / 2) / layout.width, y: (tileRect.y + tileRect.h / 2) / layout.height }
       : { x: 0.5, y: 0.5 };
-    calibrator = createCalibrator(t, { paintWith: settings.paintWith, mic: micLive() && settings.voice !== 'off', centre, previous: calibration });
+    calibrator = createCalibrator(t, { paintWith: settings.paintWith, mic: () => micLive() && settings.voice !== 'off', centre, previous: calibration });
+    calibrator.listening(recognising);
     calibrating = null;
     goTo('calibration');
+    effects.push({ e: 'watch' });
   }
 
   function stepCalibration(next: FaceSignals) {
     if (!calibrator) return;
-    calibrator.face(t, next, voice.state);
+    calibrator.face(t, next, voice.state, t < soundingUntil);
     const progress = calibrator.progress();
     if (progress.prompt !== calibrating?.prompt) effects.push({ e: 'announce', text: progress.prompt, speak: true });
     calibrating = progress;
@@ -1239,7 +1277,7 @@ export function createEngine(options: EngineOptions): Engine {
     const guessing = calibrator !== null && calibrator.neutral === null;
     const on = target.kind === 'control' && !busy && !guessing && status === 'ok' ? target : null;
     const def = on ? findCommand(on.id, on.arg) : undefined;
-    const ms = paused || calibrator ? CAREFUL_DWELL_MS : settings.dwellMs;
+    const ms = paused || calibrator || on?.id === 'home' ? CAREFUL_DWELL_MS : settings.dwellMs;
     const result = dwell.update(t, on && def ? { key: on.key, repeats: def.repeats } : null, ms);
     dwelling = result ? { key: result.key, progress: result.progress } : null;
     if (result?.fired && on) {
