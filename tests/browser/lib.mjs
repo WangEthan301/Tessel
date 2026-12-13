@@ -29,6 +29,10 @@ export async function openChrome({ camera, mic, headless = true, args = [], size
     ],
   });
   const context = await browser.newContext({ viewport: size, acceptDownloads: true });
+  // Left alone, every fresh profile would start fetching Chrome's 60 MB speech pack.
+  await context.addInitScript(() => {
+    if (window.SpeechRecognition) Object.assign(window.SpeechRecognition, { available: async () => 'unavailable', install: async () => false });
+  });
   return { browser, context };
 }
 
