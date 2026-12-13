@@ -188,6 +188,11 @@ export interface Calibration {
   /** Resting, comfortably open, and the most it opened while speaking. */
   jaw: { rest: number; open: number; speech: number };
   brow: { rest: number; raised: number };
+  /**
+   * How far the head turns by itself, in degrees, as the mouth goes from resting to comfortably open.
+   * Everyone's tips back a little. Taken off again before the head moves the pointer.
+   */
+  tip: { yaw: number; pitch: number };
 }
 
 export type CalibrationStep = 'centre' | 'corners' | 'gesture' | 'speech' | 'done';
@@ -328,8 +333,9 @@ export type Effect =
   | { e: 'save' }
   | { e: 'export' }
   | { e: 'new' }
-  /** 1-based position in the gallery. */
+  /** 1-based position on the gallery page that is showing. */
   | { e: 'open'; index: number }
+  | { e: 'page'; step: 1 | -1 }
   | { e: 'settings'; settings: Settings }
   | { e: 'calibrated'; calibration: Calibration };
 
@@ -356,6 +362,7 @@ export type CommandId =
   | 'print'
   | 'gallery'
   | 'open'
+  | 'page'
   | 'new'
   | 'back'
   | 'save'

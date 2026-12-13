@@ -53,6 +53,7 @@ export const DEFAULT_CALIBRATION: Calibration = {
   range: { left: 15, right: 15, up: 10, down: 10 },
   jaw: { rest: 0.02, open: 0.5, speech: 0.2 },
   brow: { rest: 0.05, raised: 0.6 },
+  tip: { yaw: 0, pitch: 0 },
 };
 
 export function patchSettings(settings: Settings, patch: SettingsPatch): Settings {

@@ -95,7 +95,7 @@ export const COMMANDS: readonly CommandDef[] = [
 
   def('undo', undefined, 'Undo', 'KeyZ', 'rail', { repeats: true, say: ['undo that'], misheard: ['and do', 'on do', 'undue', 'un do'] }),
   def('redo', undefined, 'Redo', 'KeyY', 'rail', { repeats: true, say: ['redo that'], misheard: ['re do', 'read do', 'read you'] }),
-  def('clear', undefined, 'Clear', 'KeyC', 'rail', { say: ['clear all', 'clear everything'], misheard: ['claire', 'clears', 'cleared'] }),
+  def('clear', undefined, 'Clear', 'KeyC', 'rail', { say: ['clear all', 'clear everything'], misheard: ['claire', 'clears'] }),
 
   def('mirror', 'next', 'Mirror', 'KeyM', 'rail', { misheard: ['mira', 'mirrors'] }),
   def('mirror', 'off', 'Mirror off', 'Shift+Digit1', 'steps', { say: ['no mirror', 'mirrors off'], misheard: ['mirror of', 'mere off'] }),
@@ -113,19 +113,19 @@ export const COMMANDS: readonly CommandDef[] = [
   }),
 
   def('grid', 'next', 'Grid', 'KeyQ', 'rail', { misheard: ['grit', 'grids'] }),
-  def('grid', '8', 'Grid 8', 'Shift+Digit5', 'steps', { say: ['8 by 8'], misheard: ['great 8', 'grade 8', 'grit 8'] }),
-  def('grid', '12', 'Grid 12', 'Shift+Digit6', 'steps', { say: ['12 by 12'], misheard: ['great 12', 'grade 12', 'grit 12'] }),
-  def('grid', '16', 'Grid 16', 'Shift+Digit7', 'steps', { say: ['16 by 16'], misheard: ['great 16', 'grade 16', 'grit 16', 'grid 60'] }),
-  def('grid', '24', 'Grid 24', 'Shift+Digit8', 'steps', { say: ['24 by 24'], misheard: ['great 24', 'grade 24', 'grit 24'] }),
+  def('grid', '8', 'Grid 8', 'Shift+Digit5', 'steps', { say: ['8 by 8', 'grid 8 by 8'], misheard: ['great 8', 'grade 8', 'grit 8'] }),
+  def('grid', '12', 'Grid 12', 'Shift+Digit6', 'steps', { say: ['12 by 12', 'grid 12 by 12'], misheard: ['great 12', 'grade 12', 'grit 12'] }),
+  def('grid', '16', 'Grid 16', 'Shift+Digit7', 'steps', { say: ['16 by 16', 'grid 16 by 16'], misheard: ['great 16', 'grade 16', 'grit 16', 'grid 60'] }),
+  def('grid', '24', 'Grid 24', 'Shift+Digit8', 'steps', { say: ['24 by 24', 'grid 24 by 24'], misheard: ['great 24', 'grade 24', 'grit 24'] }),
 
   // "Repeat" first shows the pattern as cloth. Once the cloth is showing, it steps through the types.
-  def('repeat', 'next', 'Repeat', 'KeyR', 'rail', { misheard: ['repeats', 're peat', 'repeated', 'repeat it'] }),
-  def('repeat', 'straight', 'Straight repeat', 'Shift+KeyS', 'steps', { say: ['repeat straight'], misheard: ['strait repeat', 'straight repeats'] }),
+  def('repeat', 'next', 'Repeat', 'KeyR', 'rail', { misheard: ['repeats', 're peat', 'repeat it'] }),
+  def('repeat', 'straight', 'Straight repeat', 'Shift+KeyS', 'steps', { misheard: ['strait repeat', 'straight repeats', 'repeat straight'] }),
   def('repeat', 'half-drop', 'Half-drop', 'Shift+KeyH', 'steps', {
-    say: ['half drop repeat', 'repeat half drop'],
-    misheard: ['half dropped', 'have drop', 'half drops', 'hard drop'],
+    say: ['half drop repeat'],
+    misheard: ['half dropped', 'have drop', 'half drops', 'hard drop', 'repeat half drop'],
   }),
-  def('repeat', 'mirror', 'Mirror repeat', 'Shift+KeyM', 'steps', { say: ['repeat mirror', 'mirrored repeat'], misheard: ['mirror repeats'] }),
+  def('repeat', 'mirror', 'Mirror repeat', 'Shift+KeyM', 'steps', { say: ['mirrored repeat'], misheard: ['mirror repeats', 'repeat mirror'] }),
 
   // Not called "Tile": that sounds like "teal".
   def('preview', 'tile', 'Single', 'KeyA', 'tabs', { say: ['show single', 'single tile'], misheard: ['singles', 'signal'] }),
@@ -141,8 +141,8 @@ export const COMMANDS: readonly CommandDef[] = [
   def('preview', 'cushion', 'Cushion', 'KeyU', 'tabs', { say: ['show cushion', 'pillow', 'show pillow'], misheard: ['cushions', 'show cushions'] }),
   def('preview', 'wallpaper', 'Wallpaper', 'KeyI', 'tabs', { say: ['show wallpaper', 'wall paper', 'show wall'], misheard: ['wallpapers'] }),
 
-  def('print', 'bigger', 'Bigger print', 'Period', 'picture', { say: ['bigger'], misheard: ['bigger prints', 'bigger prince'] }),
-  def('print', 'smaller', 'Smaller print', 'Comma', 'picture', { say: ['smaller'], misheard: ['smaller prints', 'smaller prince'] }),
+  def('print', 'bigger', 'Bigger print', 'Period', 'picture', { say: ['bigger'], misheard: ['bigger prints', 'bigger prince', 'bigger paint'] }),
+  def('print', 'smaller', 'Smaller print', 'Comma', 'picture', { say: ['smaller'], misheard: ['smaller prints', 'smaller prince', 'smaller paint'] }),
 
   def('pen', 'down', 'Pen down', 'Space', 'gesture', {
     say: ['start painting'],
@@ -157,9 +157,11 @@ export const COMMANDS: readonly CommandDef[] = [
   ...Array.from({ length: GALLERY_PAGE }, (_, i) =>
     def('open', String(i + 1), `Open ${i + 1}`, COLOUR_KEYS[i], 'gallery', { modes: ['gallery'], misheard: [`opens ${i + 1}`, `opened ${i + 1}`, `hope in ${i + 1}`] }),
   ),
+  def('page', 'next', 'Next page', 'BracketRight', 'gallery', { modes: ['gallery'], say: ['more', 'show more'], misheard: ['next paige', 'next pages'] }),
+  def('page', 'previous', 'Previous page', 'BracketLeft', 'gallery', { modes: ['gallery'], say: ['last page'], misheard: ['previous paige', 'previous pages'] }),
   def('new', undefined, 'New design', 'KeyN', 'gallery', { modes: ['editor', 'gallery'], say: ['new pattern', 'start again'], misheard: ['new designs', 'nude design', 'knew design'] }),
-  def('save', undefined, 'Save', 'KeyS', 'automatic', { say: ['save design', 'save it'], misheard: ['safe', 'saved', 'saves'] }),
-  def('export', undefined, 'Export', 'KeyX', 'rail', { say: ['export design', 'export files', 'download'], misheard: ['exports', 'expert', 'x port', 'ex port', 'experts', 'exported'] }),
+  def('save', undefined, 'Save', 'KeyS', 'automatic', { say: ['save design', 'save it'], misheard: ['safe', 'saves'] }),
+  def('export', undefined, 'Export', 'KeyX', 'rail', { say: ['export design', 'export files', 'download'], misheard: ['exports', 'expert', 'x port', 'ex port', 'experts'] }),
   def('recentre', undefined, 'Recentre', 'KeyO', 'rail', {
     modes: ANYWHERE,
     say: ['recenter', 're centre', 're center', 'centre', 'center'],
@@ -180,11 +182,11 @@ export const COMMANDS: readonly CommandDef[] = [
   def('set', 'voice-cloud', 'Voice online', 'Digit9', 'settings', { modes: ['settings'], say: ['online voice'] }),
   def('set', 'voice-off', 'Voice off', 'Digit0', 'settings', { modes: ['settings'], say: ['turn voice off'], misheard: ['voice of'] }),
   def('set', 'sounds-on', 'Sounds on', 'Minus', 'settings', { modes: ['settings'], say: ['sound on'] }),
-  def('set', 'sounds-off', 'Sounds off', 'Equal', 'settings', { modes: ['settings'], say: ['sound off', 'mute'] }),
+  def('set', 'sounds-off', 'Sounds off', 'Equal', 'settings', { modes: ['settings'], say: ['sound off', 'mute'], misheard: ['sounds of', 'sound of'] }),
   def('set', 'camera-on', 'Show camera', 'BracketLeft', 'settings', { modes: ['editor', 'settings'], say: ['camera on'], misheard: ['show cameras'] }),
-  def('set', 'camera-off', 'Hide camera', 'BracketRight', 'settings', { modes: ['editor', 'settings'], say: ['camera off'], misheard: ['hide cameras', 'high camera'] }),
+  def('set', 'camera-off', 'Hide camera', 'BracketRight', 'settings', { modes: ['editor', 'settings'], say: ['camera off'], misheard: ['hide cameras', 'high camera', 'camera of'] }),
 
-  def('pause', undefined, 'Pause', 'KeyP', 'topbar', { modes: ANYWHERE, say: ['pause tessel'], misheard: ['paws', 'pores', 'pose', 'pours', 'paused'] }),
+  def('pause', undefined, 'Pause', 'KeyP', 'topbar', { modes: ANYWHERE, say: ['pause tessel'], misheard: ['paws', 'pores', 'pose', 'pours'] }),
   def('resume', undefined, 'Resume', 'KeyP', 'paused', { modes: ['paused'], say: ['continue', 'carry on'], misheard: ['resumed', 'resumes', 'presume', 'rezoom'] }),
 
   def('yes', undefined, 'Yes, clear it', 'Enter', 'dialog', { modes: ['dialog'], say: ['yes', 'confirm', 'yes please', 'yes clear'], misheard: ['yeah', 'yep'] }),

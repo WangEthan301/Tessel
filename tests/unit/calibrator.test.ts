@@ -1,0 +1,148 @@
+import { describe, expect, test } from 'vitest';
+import { createCalibrator, createSettler } from '../../src/core/head/calibrator';
+import { angleBetween, anglesFrom, normalise, poseAt } from '../../src/core/head/rotationFit';
+import { DEFAULT_CALIBRATION } from '../../src/core/settings';
+import type { Calibration, PaintWith, Quat, VoiceState } from '../../src/core/types';
+import { mulberry32 } from '../support/performer';
+
+interface Person {
+  rest?: Quat;
+  /** Furthest they can comfortably turn each way. */
+  left?: number; right?: number; up?: number; down?: number;
+  jawRest?: number; jawOpen?: number; speech?: number;
+  opensMouth?: boolean; speaks?: boolean; still?: number; paintWith?: PaintWith; mic?: boolean;
+  /** Degrees their head tips back as the mouth opens. */
+  tips?: number;
+}
+
+/** Someone who watches the dot and does what they're asked, as well as they can. */
+function calibrate(person: Person = {}) {
+  const p = { rest: [1, 0, 0, 0] as Quat, left: 18, right: 16, up: 11, down: 12, jawRest: 0.03, jawOpen: 0.55, speech: 0.22, opensMouth: true, speaks: true, still: 0.25, paintWith: 'mouth' as PaintWith, mic: true, tips: 0, ...person };
+  const random = mulberry32(5);
+  const normal = () => Math.sqrt(-2 * Math.log(random() + 1e-12)) * Math.cos(2 * Math.PI * random());
+  const calibrator = createCalibrator(0, { paintWith: p.paintWith, mic: p.mic, centre: { x: 0.36, y: 0.48 }, previous: DEFAULT_CALIBRATION });
+  let yaw = 0, pitch = 0, t = 0, stepped = 0, before = '';
+  const steps: string[] = [];
+  while (!calibrator.result() && t < 120_000) {
+    t += 33.3;
+    const { step, index, dot } = calibrator.progress();
+    if (step + index !== before) {
+      before = step + index;
+      stepped = t;
+      if (steps[steps.length - 1] !== step) steps.push(step);
+    }
+    const since = t - stepped;
+    const goal = { yaw: 0, pitch: 0 };
+    if (step === 'corners' && dot && since > 250) {
+      goal.yaw = dot.x < 0.5 ? -p.left : p.right;
+      goal.pitch = dot.y < 0.5 ? p.up : -p.down;
+    }
+    if (step !== 'corners' || since > 250) {
+      yaw += (goal.yaw - yaw) * 0.16;
+      pitch += (goal.pitch - pitch) * 0.16;
+    }
+    const opening = step === 'gesture' && p.opensMouth && Math.floor(since / 700) % 2 === 0 ? 1 : 0;
+    const talking = step === 'speech' && p.speaks && since > 500 && since < 2000;
+    const voice: VoiceState = { active: talking, onset: null, lastLoud: null, levelDb: 0, floorDb: 0 };
+    calibrator.face(t, {
+      tracked: true,
+      head: poseAt(p.rest, yaw + p.still * normal(), pitch + p.tips * opening + p.still * normal()),
+      jawOpen: talking ? p.jawRest + (p.speech - p.jawRest) * Math.abs(Math.sin(t / 60)) : p.jawRest + opening * (p.jawOpen - p.jawRest) + 0.005 * normal(),
+      browUp: 0.05 + opening * 0.5,
+    }, voice);
+  }
+  return { result: calibrator.result() as Calibration, seconds: t / 1000, steps };
+}
+
+describe('calibration', () => {
+  test('measures someone who does as they are asked, in under twenty seconds', () => {
+    const { result, seconds, steps } = calibrate();
+    expect(steps).toEqual(['centre', 'corners', 'gesture', 'speech']);
+    expect(seconds).toBeLessThan(20);
+    expect(result.range.left).toBeCloseTo(18 * 0.9, 0);
+    expect(result.range.right).toBeCloseTo(16 * 0.9, 0);
+    expect(result.range.up).toBeCloseTo(11 * 0.9, 0);
+    expect(result.range.down).toBeCloseTo(12 * 0.9, 0);
+    expect(result.jaw.rest).toBeCloseTo(0.03, 1);
+    expect(result.jaw.open).toBeGreaterThan(0.45);
+    expect(result.jaw.open).toBeLessThan(0.55);
+    expect(result.jaw.speech).toBeGreaterThan(0.17);
+    expect(result.jaw.speech).toBeLessThan(0.23);
+  });
+
+  test('learns how far the head tips back as the mouth opens', () => {
+    for (const tips of [0, 3, 6]) {
+      const { result } = calibrate({ tips });
+      expect(Math.abs(result.tip.pitch - 0.9 * tips)).toBeLessThan(0.5);
+      expect(Math.abs(result.tip.yaw)).toBeLessThan(0.5);
+    }
+  });
+
+  test('takes a tilted resting pose as neutral', () => {
+    const rest = normalise([0.96, 0.12, 0.05, 0.2]);
+    const { result } = calibrate({ rest });
+    expect(angleBetween(result.neutral, rest)).toBeLessThan(1.2);
+    const { yaw, pitch } = anglesFrom(result.neutral, poseAt(rest, 10, 0));
+    expect(yaw).toBeGreaterThan(8.5);
+    expect(Math.abs(pitch)).toBeLessThan(1.5);
+  });
+
+  test('respects someone who can hardly turn one way', () => {
+    const { result } = calibrate({ left: 14, right: 1.5, up: 4, down: 0 });
+    expect(result.range.left).toBeGreaterThan(11);
+    expect(result.range.right).toBe(4);
+    expect(result.range.down).toBe(3);
+  });
+
+  test('always finishes, even when nothing it asks for happens', () => {
+    const { result, seconds } = calibrate({ left: 0, right: 0, up: 0, down: 0, opensMouth: false, speaks: false });
+    expect(seconds).toBeLessThan(60);
+    expect(result.range).toEqual({ left: 4, right: 4, up: 3, down: 3 });
+    expect(result.jaw.open).toBe(DEFAULT_CALIBRATION.jaw.open);
+    expect(result.jaw.speech).toBeGreaterThan(result.jaw.rest);
+    expect(result.jaw.speech).toBeLessThan(result.jaw.open);
+  });
+
+  test('does not mistake a strong shake for a wide range', () => {
+    const { result } = calibrate({ left: 0, right: 0, up: 0, down: 0, still: 2 });
+    for (const reach of Object.values(result.range)) expect(reach).toBeLessThan(5);
+  });
+
+  test('leaves out what does not apply', () => {
+    expect(calibrate({ paintWith: 'voice' }).steps).toEqual(['centre', 'corners']);
+    expect(calibrate({ mic: false }).steps).toEqual(['centre', 'corners', 'gesture']);
+    const brows = calibrate({ paintWith: 'eyebrows' });
+    expect(brows.steps).toEqual(['centre', 'corners', 'gesture']);
+    expect(brows.result.brow.raised).toBeGreaterThan(0.45);
+    expect(brows.result.jaw.open).toBe(DEFAULT_CALIBRATION.jaw.open);
+  });
+
+  test('keeps resting and open apart for someone whose mouth rests open', () => {
+    const { result } = calibrate({ jawRest: 0.48, opensMouth: false });
+    expect(result.jaw.open - result.jaw.rest).toBeGreaterThanOrEqual(0.1);
+  });
+});
+
+describe('waiting for the head to settle', () => {
+  const options = { minWait: 300, stillFor: 450, spread: 1.2, timeout: 5000 };
+
+  test('waits out movement, then gives the resting place', () => {
+    const settler = createSettler(0, options);
+    let found: Quat | null = null;
+    let t = 0;
+    for (; !found && t < 6000; t += 33) found = settler.push(t, poseAt([1, 0, 0, 0], t < 1000 ? 20 - t / 50 : 0, 0));
+    expect(t).toBeGreaterThan(1200);
+    expect(t).toBeLessThan(1700);
+    expect(Math.abs(anglesFrom([1, 0, 0, 0], found!).yaw)).toBeLessThan(1.2);
+  });
+
+  test('does not wait for ever, and does not count time without a face', () => {
+    const settler = createSettler(0, options);
+    const shaky = (t: number) => poseAt([1, 0, 0, 0], 6 * Math.sin(t / 50), 0);
+    for (let t = 0; t < 4000; t += 33) expect(settler.push(t, shaky(t))).toBeNull();
+    for (let t = 20_000; t < 20_900; t += 33) expect(settler.push(t, shaky(t))).toBeNull();
+    let found: Quat | null = null;
+    for (let t = 20_900; !found && t < 23_000; t += 33) found = settler.push(t, shaky(t));
+    expect(found).not.toBeNull();
+  });
+});
