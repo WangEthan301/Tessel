@@ -1,0 +1,247 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--desk);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: var(--text);
+  line-height: 1.25;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+h1,
+h2 {
+  font-weight: 700;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+canvas,
+svg {
+  display: block;
+}
+
+/* Only a window smaller than 640x360 ever scrolls. */
+.screen {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.icon {
+  flex: none;
+  width: calc(33 * var(--u));
+  height: calc(33 * var(--u));
+}
+
+/*
+ * Controls. Aiming outlines one, and holding still fills it from the bottom. The painter sets
+ * data-aimed and --dwell directly, so none of this passes through React.
+ */
+.control {
+  --face: var(--sheet);
+  --mark: var(--ink);
+  --fill: var(--guide);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(10 * var(--u));
+  min-width: calc(76 * var(--u));
+  min-height: calc(64 * var(--u));
+  padding: calc(6 * var(--u)) calc(14 * var(--u));
+  border: 0;
+  border-radius: 0;
+  background: var(--face);
+  color: var(--mark);
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.1;
+  text-align: left;
+  cursor: pointer;
+}
+
+.control::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--fill);
+  transform: scaleY(var(--dwell, 0));
+  transform-origin: bottom;
+}
+
+.control::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: calc(4 * var(--u)) solid var(--guide-strong);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.control[data-aimed]::after {
+  opacity: 1;
+}
+
+/* The chosen one is dark, with a notch snipped out of the edge nearest whatever it affects. */
+.control[aria-pressed='true'] {
+  --face: var(--ink);
+  --mark: var(--sheet);
+  --fill: var(--guide-strong);
+}
+
+.control[aria-pressed='true']::after {
+  border-color: var(--guide);
+}
+
+.control[aria-disabled='true'] {
+  --face: transparent;
+  --mark: var(--unavailable);
+}
+
+.control:focus-visible {
+  outline: calc(4 * var(--u)) solid var(--ink);
+  outline-offset: calc(3 * var(--u));
+  box-shadow: 0 0 0 calc(3 * var(--u)) var(--sheet);
+  z-index: 2;
+}
+
+.over:focus {
+  outline: 0;
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--u));
+}
+
+.detail {
+  font-size: var(--text-small);
+  font-weight: 450;
+  line-height: 1.2;
+  white-space: pre-line;
+}
+
+/* The pointer: dark with a light halo, so it shows on any colour. */
+.pointer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.pointer::before,
+.pointer::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  translate: -50% -50%;
+}
+
+.pointer::before {
+  width: calc(40 * var(--u));
+  height: calc(40 * var(--u));
+  border: calc(3 * var(--u)) solid var(--ink);
+  box-shadow:
+    0 0 0 calc(2.5 * var(--u)) var(--sheet),
+    inset 0 0 0 calc(2.5 * var(--u)) var(--sheet);
+}
+
+.pointer::after {
+  width: calc(40 * var(--u));
+  height: calc(40 * var(--u));
+  background:
+    radial-gradient(circle, var(--ink) calc(3.5 * var(--u)), var(--sheet) calc(4 * var(--u)) calc(6 * var(--u)), transparent calc(6.5 * var(--u))),
+    conic-gradient(var(--ink) calc(var(--dwell, 0) * 1turn), transparent 0);
+  mask: radial-gradient(circle, #000 calc(7 * var(--u)), transparent calc(7.5 * var(--u)) calc(11 * var(--u)), #000 calc(11.5 * var(--u)));
+}
+
+/* The voice pen is down, and will paint as soon as it is back on the tile. */
+.pointer[data-pen]::before {
+  border-width: calc(9 * var(--u));
+}
+
+/* Frozen while the mouth moves: the ring closes up around the spot it will paint. */
+.pointer[data-state='held']::before {
+  width: calc(28 * var(--u));
+  height: calc(28 * var(--u));
+}
+
+.pointer[data-state='away']::before,
+.pointer[data-state='lost']::before {
+  border-style: dashed;
+}
+
+.pointer[data-state='away']::after,
+.pointer[data-state='lost']::after {
+  display: none;
+}
+
+.pointer[data-state='lost'] {
+  opacity: 0.55;
+}
+
+.pointer[data-state='hidden'] {
+  display: none;
+}
+
+/* High contrast themes throw away backgrounds, so shapes have to be drawn as borders or asked for. */
+@media (forced-colors: active) {
+  .control {
+    border: 1px solid ButtonBorder;
+  }
+
+  .control[aria-pressed='true'] {
+    border: calc(6 * var(--u)) double Highlight;
+  }
+
+  .control[aria-disabled='true'] {
+    --mark: GrayText;
+    border-style: dashed;
+  }
+
+  .control::before {
+    forced-color-adjust: none;
+    background: Highlight;
+    opacity: 0.4;
+  }
+
+  .control[data-aimed]::after {
+    border-color: Highlight;
+  }
+
+  /* Here the colour is the information. */
+  .swatch .control,
+  .chip,
+  .swapping > span,
+  .pointer,
+  .dot {
+    forced-color-adjust: none;
+  }
+}

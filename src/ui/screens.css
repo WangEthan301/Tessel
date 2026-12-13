@@ -1,0 +1,374 @@
+/* ---- gallery and settings ---- */
+
+.gallery,
+.settings {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 0 calc(24 * var(--u)) calc(16 * var(--u));
+}
+
+.header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(3 * var(--u));
+  height: calc(92 * var(--u));
+}
+
+.header .control {
+  height: calc(68 * var(--u));
+  min-width: calc(150 * var(--u));
+  padding: 0 calc(20 * var(--u));
+  font-size: calc(20 * var(--u));
+}
+
+.header .status {
+  margin: 0 calc(20 * var(--u)) 0 calc(24 * var(--u));
+}
+
+.cards {
+  flex: 1;
+  display: grid;
+  grid-template: repeat(2, 1fr) / repeat(4, 1fr);
+  gap: calc(14 * var(--u));
+  min-height: 0;
+}
+
+.card {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: start;
+  gap: calc(8 * var(--u));
+  min-height: 0;
+  padding: calc(10 * var(--u));
+}
+
+.sample {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.card .words {
+  padding: 0 calc(4 * var(--u)) calc(2 * var(--u));
+}
+
+.card .label {
+  font-size: calc(24 * var(--u));
+}
+
+.card .detail {
+  font-size: calc(17 * var(--u));
+}
+
+.setting {
+  flex: 1 1 0;
+  display: grid;
+  grid-template-columns: 1.02fr repeat(3, 1fr);
+  gap: calc(3 * var(--u));
+  min-height: 0;
+  margin-bottom: calc(12 * var(--u));
+}
+
+.about {
+  align-self: center;
+  padding-right: calc(20 * var(--u));
+}
+
+.about h2 {
+  font-size: calc(21 * var(--u));
+}
+
+.about p {
+  margin-top: calc(3 * var(--u));
+  color: var(--ink-soft);
+  font-size: calc(16 * var(--u));
+  line-height: 1.2;
+  text-wrap: pretty;
+}
+
+.setting .control {
+  justify-content: start;
+  padding: 0 calc(16 * var(--u)) 0 calc(26 * var(--u));
+}
+
+.setting .label {
+  font-size: calc(20 * var(--u));
+}
+
+.setting .control[aria-pressed='true'] {
+  background: conic-gradient(from -135deg at calc(11 * var(--u)) 50%, var(--desk) 90deg, var(--face) 0);
+}
+
+/* ---- calibration ---- */
+
+.calibration {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  min-height: calc(600 * var(--u));
+}
+
+.calibration h1 {
+  max-width: 17em;
+  margin-top: calc(26 * var(--u));
+  font-size: calc(56 * var(--u));
+  text-align: center;
+}
+
+.calibration .control {
+  position: absolute;
+  bottom: calc(16 * var(--u));
+  width: calc(220 * var(--u));
+  height: calc(76 * var(--u));
+  font-size: calc(22 * var(--u));
+}
+
+.steps {
+  display: flex;
+  gap: calc(4 * var(--u));
+  margin-top: calc(24 * var(--u));
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  width: calc(96 * var(--u));
+  height: calc(14 * var(--u));
+  background: linear-gradient(90deg, var(--ink) calc(var(--done) * 100%), var(--sheet) 0);
+  outline: 1px solid var(--ink-soft);
+  outline-offset: -1px;
+}
+
+.spot {
+  position: fixed;
+  width: 0;
+  height: 0;
+}
+
+.dot {
+  position: absolute;
+  width: calc(104 * var(--u));
+  height: calc(104 * var(--u));
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--ink) calc(9 * var(--u)), var(--sheet) calc(9.7 * var(--u)));
+}
+
+.dot i {
+  position: absolute;
+  inset: 0;
+  border: calc(3 * var(--u)) solid var(--guide-strong);
+  border-radius: 50%;
+  transform: scale(calc(1 - var(--progress) * var(--closes)));
+}
+
+.dot i:nth-child(1) {
+  --closes: 0.62;
+}
+
+.dot i:nth-child(2) {
+  --closes: 0.59;
+  inset: calc(13 * var(--u));
+}
+
+.dot i:nth-child(3) {
+  --closes: 0.54;
+  inset: calc(26 * var(--u));
+}
+
+.demonstration {
+  position: relative;
+  width: calc(198 * var(--u));
+  height: calc(198 * var(--u));
+  margin-top: calc(28 * var(--u));
+}
+
+.demonstration svg {
+  position: absolute;
+  inset: 0;
+}
+
+.rest {
+  animation: turns 1.8s steps(1) infinite;
+}
+
+.doing {
+  animation: turns 1.8s steps(1) infinite -0.9s;
+}
+
+@keyframes turns {
+  50% {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rest {
+    display: none;
+  }
+
+  .doing {
+    animation: none;
+  }
+}
+
+/* ---- over everything ---- */
+
+.over {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: var(--shade);
+}
+
+/*
+ * Straight ahead is the middle of the tile, so that is where the pointer comes to rest. Buttons that
+ * answer a question start below it, or someone sitting back to listen would press one without meaning to.
+ */
+.paused {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(150 * var(--u)) 0 calc(36 * var(--u));
+}
+
+.paused h2 {
+  color: var(--sheet);
+  font-size: calc(120 * var(--u));
+  line-height: 1;
+}
+
+.paused .control {
+  gap: calc(34 * var(--u));
+  width: calc(720 * var(--u));
+  height: calc(220 * var(--u));
+}
+
+.paused .icon {
+  width: calc(104.5 * var(--u));
+  height: calc(104.5 * var(--u));
+}
+
+.paused .label {
+  font-size: calc(64 * var(--u));
+}
+
+.paused .detail {
+  font-size: calc(22 * var(--u));
+}
+
+.confirm {
+  display: grid;
+  grid-template-columns: repeat(2, calc(380 * var(--u)));
+  place-content: center;
+  gap: calc(4 * var(--u));
+  padding-top: calc(230 * var(--u));
+}
+
+.question {
+  grid-column: 1 / -1;
+  padding: calc(34 * var(--u)) calc(44 * var(--u)) calc(16 * var(--u));
+  background: var(--sheet);
+}
+
+.question h2 {
+  font-size: var(--text-huge);
+}
+
+/* What was heard, if it wasn't yes or no. Always takes up its room, so the buttons never move. */
+.reply {
+  height: calc(48 * var(--u));
+  margin-top: calc(8 * var(--u));
+}
+
+.confirm .control {
+  height: calc(170 * var(--u));
+  font-size: calc(34 * var(--u));
+}
+
+.recentring {
+  background: var(--desk);
+}
+
+/* The middle of the tile, wherever the pointer's own idea of straight ahead is. */
+.recentring .spot {
+  top: calc(56 * var(--u) + max(580 * var(--u), 100vh - 140 * var(--u)) / 2);
+  left: calc(466 * var(--u));
+}
+
+.recentring p {
+  position: absolute;
+  top: calc(72 * var(--u));
+  width: max-content;
+  translate: -50%;
+  font-size: calc(34 * var(--u));
+  font-weight: 700;
+}
+
+.replay {
+  flex: none;
+  display: flex;
+  margin-left: auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: calc(50 * var(--u));
+  padding: 0 calc(18 * var(--u));
+  background: var(--ink);
+  color: var(--sheet);
+  font-size: var(--text-small);
+  line-height: 1.1;
+}
+
+.replay strong {
+  font-size: calc(25 * var(--u));
+  font-weight: 800;
+  line-height: 1;
+}
+
+.replay[data-floating] {
+  position: fixed;
+  top: calc(5 * var(--u));
+  right: calc(5 * var(--u));
+  z-index: 20;
+}
+
+.replay-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  border: calc(5 * var(--u)) solid var(--ink);
+  pointer-events: none;
+}
+
+/*
+ * What someone making a recording is being asked to do. It takes the place of the last thing heard, clear
+ * of the tile, of the Pause button, and of whether the camera can see them.
+ */
+.coach {
+  position: fixed;
+  inset: 0 calc(158 * var(--u)) auto calc(350 * var(--u));
+  z-index: 6;
+  min-height: calc(56 * var(--u));
+  padding: calc(3 * var(--u)) calc(16 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  background: var(--ink);
+  color: var(--sheet);
+  font-size: calc(20 * var(--u));
+  line-height: 1.2;
+  pointer-events: none;
+}
+.coach strong {
+  padding: calc(2 * var(--u)) calc(10 * var(--u));
+  border: calc(2 * var(--u)) solid currentColor;
+  font-size: var(--text-small);
+}
+.coach p {
+  margin: 0;
+}

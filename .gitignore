@@ -1,1 +1,18 @@
 PLAN.md
+
+node_modules/
+dist/
+
+# Copied from the pinned MediaPipe package by scripts/assets.mjs
+public/mediapipe/wasm/
+
+# Your own recorded sessions. They contain what you said, as text, and this repo is public.
+recordings/
+
+# Stand-in webcam image and screenshots used by the local browser tests
+tests/browser/.local/
+
+.vercel/
+.env*
+*.log
+.DS_Store

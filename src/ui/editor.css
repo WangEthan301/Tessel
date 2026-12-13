@@ -1,0 +1,439 @@
+.editor {
+  display: grid;
+  grid-template:
+    'topbar topbar topbar' calc(56 * var(--u))
+    'rail tile preview' minmax(calc(580 * var(--u)), 1fr)
+    'palette palette palette' calc(84 * var(--u))
+    / calc(168 * var(--u)) calc(580 * var(--u)) minmax(calc(500 * var(--u)), 1fr);
+  height: 100%;
+  padding: 0 calc(8 * var(--u));
+}
+
+/* ---- top bar ---- */
+
+.topbar {
+  grid-area: topbar;
+  display: flex;
+  align-items: center;
+  gap: calc(20 * var(--u));
+}
+
+/* A little taller than the bar, so it is as easy to hit as everything else. */
+.topbar > .control {
+  align-self: start;
+  flex: none;
+  width: calc(142 * var(--u));
+  height: calc(64 * var(--u));
+  margin-right: calc(-8 * var(--u));
+  font-size: calc(20 * var(--u));
+}
+
+.status {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: calc(26 * var(--u));
+  min-width: 0;
+}
+
+.state {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+  max-width: calc(330 * var(--u));
+  font-size: calc(27 * var(--u));
+  font-weight: 750;
+  line-height: 1.05;
+}
+
+.state[data-stuck] {
+  font-size: calc(22 * var(--u));
+}
+
+.state .icon {
+  width: calc(38.5 * var(--u));
+  height: calc(38.5 * var(--u));
+}
+
+.message {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.12;
+}
+
+.heard {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: calc(17 * var(--u));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hearing {
+  font-size: calc(22 * var(--u));
+}
+
+.outcome {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: calc(20 * var(--u));
+  font-weight: 650;
+}
+
+.outcome .icon {
+  display: inline-block;
+  width: calc(16.5 * var(--u));
+  height: calc(16.5 * var(--u));
+  margin-right: calc(7 * var(--u));
+}
+
+.hand {
+  flex: none;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+  line-height: 1.35;
+}
+
+.holding {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--u));
+}
+
+.chip {
+  width: calc(13 * var(--u));
+  height: calc(13 * var(--u));
+  outline: 1px solid var(--ink-soft);
+}
+
+/* ---- tools ---- */
+
+.rail {
+  grid-area: rail;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: 1fr;
+  gap: calc(3 * var(--u));
+  padding: calc(10 * var(--u)) 0;
+}
+
+.rail .control {
+  flex-direction: column;
+  gap: calc(5 * var(--u));
+  padding: calc(2 * var(--u));
+  font-size: calc(17 * var(--u));
+  text-align: center;
+}
+
+.rail .words {
+  gap: 0;
+}
+
+.rail .detail {
+  font-size: calc(14.5 * var(--u));
+  line-height: 1.05;
+}
+
+/* Three lines have to fit where two usually do. */
+.rail .control:has(.detail) {
+  gap: calc(3 * var(--u));
+}
+
+.rail .control:has(.detail) .icon {
+  width: calc(27.5 * var(--u));
+  height: calc(27.5 * var(--u));
+}
+
+.rail .control[aria-pressed='true'] {
+  background: conic-gradient(from 45deg at calc(100% - 9 * var(--u)) 50%, var(--desk) 90deg, var(--face) 0);
+}
+
+/* The colour on its way out, and the empty place it leaves. */
+.swapping {
+  display: flex;
+  gap: calc(4 * var(--u));
+}
+
+.swapping > span {
+  width: calc(24 * var(--u));
+  height: calc(24 * var(--u));
+  outline: calc(2 * var(--u)) solid var(--sheet);
+  outline-offset: calc(-2 * var(--u));
+}
+
+.swapping > span + span {
+  outline-style: dashed;
+}
+
+/* ---- tile ---- */
+
+.tile {
+  grid-area: tile;
+  place-self: center;
+  position: relative;
+  width: calc(560 * var(--u));
+  height: calc(560 * var(--u));
+  background: var(--sheet);
+}
+
+.tile canvas {
+  position: absolute;
+}
+
+.paper {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.marks {
+  inset: calc(-16 * var(--u));
+  z-index: 1;
+  width: calc(100% + 32 * var(--u));
+  height: calc(100% + 32 * var(--u));
+  pointer-events: none;
+}
+
+/* ---- preview ---- */
+
+.preview {
+  grid-area: preview;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: calc(10 * var(--u)) 0;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.96fr 1fr 1.04fr 1.2fr; /* Wallpaper is a long word */
+  gap: calc(3 * var(--u));
+  height: calc(64 * var(--u));
+}
+
+.tabs .control {
+  padding: 0 calc(2 * var(--u));
+  font-size: calc(17 * var(--u));
+  text-align: center;
+}
+
+.tabs .control[aria-pressed='true'] {
+  background: conic-gradient(from 135deg at 50% calc(100% - 9 * var(--u)), var(--desk) 90deg, var(--face) 0);
+}
+
+.picture {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  margin-top: calc(3 * var(--u));
+  background: var(--sheet);
+}
+
+.picture > canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+
+.print {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  gap: calc(3 * var(--u));
+  padding: calc(3 * var(--u)) calc(3 * var(--u)) 0 0;
+  background: var(--desk);
+}
+
+.print .control {
+  width: calc(88 * var(--u));
+  height: calc(64 * var(--u));
+  padding: 0;
+  font-size: calc(17 * var(--u));
+  text-align: center;
+}
+
+.debug {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: auto;
+  background: var(--sheet);
+  user-select: text;
+}
+
+/* Always on the page and only ever moved. See Webcam.tsx. */
+.webcam {
+  position: fixed;
+  background: var(--ink);
+}
+
+.webcam video,
+.webcam canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform: scaleX(-1);
+}
+
+.webcam[data-place='picture'] {
+  right: calc(8 * var(--u));
+  bottom: calc(94 * var(--u));
+  box-sizing: content-box;
+  width: calc(180 * var(--u));
+  height: calc(101.25 * var(--u));
+  border: solid var(--desk);
+  border-width: calc(3 * var(--u)) 0 0 calc(3 * var(--u));
+}
+
+.webcam[data-place='calibration'] {
+  bottom: calc(112 * var(--u));
+  left: 50%;
+  width: calc(284 * var(--u));
+  height: calc(160 * var(--u));
+  translate: -50%;
+}
+
+.webcam[data-place='away'] {
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 9px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ---- palette ---- */
+
+.palette {
+  grid-area: palette;
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+}
+
+/* The shadow stands in for an outline, so white cloth shows up on the pale desk. */
+.swatch {
+  display: grid;
+  filter: drop-shadow(0 0 calc(1 * var(--u)) var(--ink-soft));
+}
+
+.swatch .control {
+  --face: transparent;
+  --mark: var(--on-cloth);
+  align-items: end;
+  padding: 0 0 calc(22 * var(--u));
+  font-size: calc(18 * var(--u));
+  text-align: center;
+}
+
+/* Cut with pinking shears: a 90 degree tooth along each side, whole teeth only. */
+.cloth {
+  --tooth: calc(8 * var(--u));
+  --notch: 0px;
+  position: absolute;
+  inset: calc(17 * var(--u)) calc(3 * var(--u)) calc(6 * var(--u));
+  z-index: -1;
+  background: var(--cloth);
+  mask:
+    conic-gradient(from -45deg at 50% var(--notch), transparent 90deg, #000 0),
+    conic-gradient(from 135deg at top, #000 90deg, transparent 0) 0 0 / var(--tooth) 100% round,
+    conic-gradient(from -45deg at bottom, #000 90deg, transparent 0) 0 0 / var(--tooth) 100% round,
+    conic-gradient(from 45deg at left, #000 90deg, transparent 0) 0 0 / 100% var(--tooth) round,
+    conic-gradient(from -135deg at right, #000 90deg, transparent 0) 0 0 / 100% var(--tooth) round;
+  mask-composite: intersect;
+}
+
+/*
+ * The chosen sample is pulled up out of the row, with the same notch as any other chosen thing.
+ */
+.swatch .control[aria-pressed='true'] .cloth {
+  --notch: calc(15 * var(--u));
+  inset: calc(-8 * var(--u)) calc(1 * var(--u)) calc(6 * var(--u));
+}
+
+.swatch .control[aria-pressed='true'] {
+  padding-bottom: calc(31 * var(--u));
+  font-size: calc(20 * var(--u));
+  font-weight: 800;
+}
+
+/* Aiming must not tint the cloth, so here holding still fills a frame around it instead. */
+.swatch .control::before {
+  background: conic-gradient(var(--guide-strong) calc(var(--dwell, 0) * 1turn), var(--sheet) 0);
+  opacity: 0;
+  transform: none;
+}
+
+.swatch .control[data-aimed]::before {
+  opacity: 1;
+}
+
+.swatch .control[data-aimed]::after {
+  border-width: calc(2 * var(--u));
+}
+
+.swatch .control[data-aimed] .cloth {
+  inset: calc(9 * var(--u)) calc(8 * var(--u)) calc(8 * var(--u));
+}
+
+.swatch .control[aria-pressed='true'][data-aimed]::before,
+.swatch .control[aria-pressed='true'][data-aimed]::after {
+  top: calc(-9 * var(--u));
+}
+
+.swatch .control[aria-pressed='true'][data-aimed] .cloth {
+  top: 0;
+}
+
+/* Swapping: one sample has been taken out, and the rest are held up to take its place. */
+.palette[data-swapping] {
+  position: relative;
+  background: var(--guide);
+  box-shadow: 0 0 0 calc(8 * var(--u)) var(--guide);
+  clip-path: inset(calc(-6 * var(--u)) calc(-8 * var(--u)) 0);
+}
+
+.ask {
+  position: absolute;
+  top: calc(-4 * var(--u));
+  right: 0;
+  left: 0;
+  font-size: calc(17 * var(--u));
+  font-weight: 700;
+  line-height: calc(20 * var(--u));
+  text-align: center;
+}
+
+.swatch[data-leaving] {
+  filter: none;
+}
+
+.swatch[data-leaving] .control {
+  --mark: var(--ink);
+  padding-bottom: calc(15 * var(--u));
+}
+
+.swatch[data-leaving] .cloth {
+  border: calc(2.5 * var(--u)) dashed var(--ink);
+  background: transparent;
+  mask: none;
+}
+
+@media (forced-colors: active) {
+  .swatch[data-leaving] .control {
+    --mark: CanvasText;
+  }
+
+  .swatch[data-leaving] .cloth {
+    border-color: CanvasText;
+  }
+
+  .ask {
+    z-index: 1;
+    background: Canvas;
+  }
+}
