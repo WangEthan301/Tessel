@@ -12,6 +12,8 @@ export interface PatternSource {
   unit(doc: TileDoc, cell: number): OffscreenCanvas;
   /** The same, to fill with, placed so that the corner of an upright tile falls on x, y. */
   pattern(doc: TileDoc, cell: number, x: number, y: number): CanvasPattern;
+  /** Starts again from nothing, for when the graphics driver has thrown every picture away. */
+  clear(): void;
 }
 
 /**
@@ -46,8 +48,8 @@ interface Scaled {
 const KEPT = 4;
 
 export function createPatternSource(): PatternSource {
-  const cells = new OffscreenCanvas(1, 1);
-  const cellsCtx = context(cells);
+  let cells = new OffscreenCanvas(1, 1);
+  let cellsCtx = context(cells);
   const scaled = new Map<number, Scaled>();
   let drawn: TileDoc | null = null;
 
@@ -87,6 +89,12 @@ export function createPatternSource(): PatternSource {
       const { pattern } = at(doc, cell);
       pattern.setTransform({ e: Math.round(x), f: Math.round(y) });
       return pattern;
+    },
+    clear() {
+      cells = new OffscreenCanvas(1, 1);
+      cellsCtx = context(cells);
+      scaled.clear();
+      drawn = null;
     },
   };
 }

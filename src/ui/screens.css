@@ -224,24 +224,37 @@
   background: var(--shade);
 }
 
+/*
+ * Straight ahead is the middle of the tile, so that is where the pointer comes to rest. Buttons that
+ * answer a question start below it, or someone sitting back to listen would press one without meaning to.
+ */
 .paused {
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(150 * var(--u)) 0 calc(36 * var(--u));
+}
+
+.paused h2 {
+  color: var(--sheet);
+  font-size: calc(120 * var(--u));
+  line-height: 1;
 }
 
 .paused .control {
-  gap: calc(40 * var(--u));
+  gap: calc(34 * var(--u));
   width: calc(720 * var(--u));
-  height: calc(320 * var(--u));
+  height: calc(220 * var(--u));
 }
 
 .paused .icon {
-  width: calc(132 * var(--u));
-  height: calc(132 * var(--u));
+  width: calc(104.5 * var(--u));
+  height: calc(104.5 * var(--u));
 }
 
 .paused .label {
-  font-size: calc(80 * var(--u));
+  font-size: calc(64 * var(--u));
 }
 
 .paused .detail {
@@ -253,13 +266,23 @@
   grid-template-columns: repeat(2, calc(380 * var(--u)));
   place-content: center;
   gap: calc(4 * var(--u));
+  padding-top: calc(230 * var(--u));
 }
 
-.confirm h2 {
+.question {
   grid-column: 1 / -1;
-  padding: calc(40 * var(--u)) calc(44 * var(--u));
+  padding: calc(34 * var(--u)) calc(44 * var(--u)) calc(16 * var(--u));
   background: var(--sheet);
+}
+
+.question h2 {
   font-size: var(--text-huge);
+}
+
+/* What was heard, if it wasn't yes or no. Always takes up its room, so the buttons never move. */
+.reply {
+  height: calc(48 * var(--u));
+  margin-top: calc(8 * var(--u));
 }
 
 .confirm .control {
@@ -322,19 +345,23 @@
   pointer-events: none;
 }
 
-/* What someone making a recording is being asked to do. Along the top, clear of the tile. */
+/*
+ * What someone making a recording is being asked to do. It takes the place of the last thing heard, clear
+ * of the tile, of the Pause button, and of whether the camera can see them.
+ */
 .coach {
   position: fixed;
-  inset: 0 0 auto 0;
+  inset: 0 calc(158 * var(--u)) auto calc(350 * var(--u));
   z-index: 6;
   min-height: calc(56 * var(--u));
-  padding: calc(6 * var(--u)) calc(20 * var(--u));
+  padding: calc(3 * var(--u)) calc(16 * var(--u));
   display: flex;
   align-items: center;
-  gap: calc(20 * var(--u));
+  gap: calc(16 * var(--u));
   background: var(--ink);
   color: var(--sheet);
-  font-size: var(--text-large);
+  font-size: calc(20 * var(--u));
+  line-height: 1.2;
   pointer-events: none;
 }
 .coach strong {

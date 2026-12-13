@@ -41,6 +41,8 @@ export interface Shell {
   /** During a guided recording: what to do now, and the cell of a 16 by 16 grid it's about, if it is. */
   readonly prompt: { text: string; cell: Cell | null } | null;
   readonly debug: boolean;
+  /** Why the thing just chosen on the welcome screen didn't start. */
+  readonly trouble: string | null;
   /** The latest thing to read out to screen readers. `n` changes every time, even if the words don't. */
   readonly announcement: { text: string; n: number };
 }

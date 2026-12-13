@@ -168,6 +168,13 @@ export function wander(seed: number): (at: number) => number {
 }
 
 const weaves = new Map<number, CanvasPattern>();
+
+/** For when the graphics driver has thrown away the pictures kept here. */
+export function forgetLight() {
+  mask.canvas = null;
+  weaves.clear();
+}
+
 /** Device pixels before the weave repeats. Any sooner and the eye finds the repeat. */
 const WEAVE = 480;
 const STRETCHES = 12;

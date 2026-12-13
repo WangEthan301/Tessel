@@ -17,9 +17,10 @@
 
   /*
    * One design unit. The editor is drawn for a 1280x720 window and everything grows from there
-   * together, so dwell targets stay large on a large screen.
+   * together, so dwell targets stay large on a large screen. In a small window everything shrinks rather
+   * than scrolls, because someone steering with their head can't reach what is out of sight.
    */
-  --u: max(0.8px, min(100vw / 1280, 100vh / 720));
+  --u: max(0.5px, min(100vw / 1280, 100vh / 720));
 
   --text-small: calc(15 * var(--u));
   --text: calc(18 * var(--u));

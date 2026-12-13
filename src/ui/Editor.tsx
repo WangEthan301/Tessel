@@ -48,7 +48,8 @@ const Preview = memo(function Preview() {
   const print = useRef<HTMLDivElement>(null);
   const shown = useUi((ui) => ui.preview);
   const debug = useShell((shell) => shell.debug);
-  useLayoutEffect(() => painter.attachPreview(canvas.current!, () => print.current?.offsetHeight ?? 0), [painter]);
+  // Again whenever what lies over the bottom of it comes or goes.
+  useLayoutEffect(() => painter.attachPreview(canvas.current!, () => print.current?.offsetHeight ?? 0), [painter, debug]);
   return (
     <section className="preview">
       <div className="tabs" role="group" aria-label="Preview">

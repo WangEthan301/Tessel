@@ -21,7 +21,7 @@ export const PALETTE: readonly Colour[] = [
   { name: 'sky', hex: '#8ac5e6' },
   { name: 'teal', hex: '#147d7e' },
   { name: 'navy', hex: '#1c2a52' },
-  { name: 'olive', hex: '#787d34' },
+  { name: 'olive', hex: '#737831' },
   { name: 'charcoal', hex: '#34373c' },
 ];
 

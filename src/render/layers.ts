@@ -16,6 +16,8 @@ export interface LayerCache {
   /** How many it has drawn so far. */
   readonly drawn: number;
   get(name: string, width: number, height: number, draw: (ctx: Context) => void): OffscreenCanvas;
+  /** Throws everything away, for when the graphics driver has already done so. */
+  clear(): void;
 }
 
 /**
@@ -41,5 +43,6 @@ export function createLayerCache(limit: number): LayerCache {
       if (layers.size > limit) layers.delete(layers.keys().next().value!);
       return layer;
     },
+    clear: () => layers.clear(),
   };
 }

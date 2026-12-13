@@ -23,6 +23,7 @@ export function createCursor(element: HTMLElement, app: App) {
       const hidden = status === 'none' || target.kind === 'cell' || app.ui().screen === 'calibration';
       const state = hidden ? 'hidden' : status;
       if (element.dataset.state !== state) element.dataset.state = state;
+      element.toggleAttribute('data-pen', app.ui().penDown);
       const moved = `translate3d(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px, 0)`;
       if (moved !== transform) element.style.transform = transform = moved;
       aimAt(target.kind === 'control' ? target.key : null);

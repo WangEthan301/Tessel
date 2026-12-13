@@ -9,7 +9,9 @@ import type { FaceSignals, Quat } from '../core/types';
  */
 
 export type TrackerRequest =
-  | { type: 'start'; wasm: string; model: string; delegate: 'GPU' | 'CPU'; compare: boolean }
+  | { type: 'start'; wasm: string; model: string; delegate: 'GPU' | 'CPU' }
+  /** Whether to send the other ways of following a head along too. */
+  | { type: 'compare'; on: boolean }
   /** `bitmap` is just the `crop` square out of a `width` by `height` picture. */
   | { type: 'frame'; bitmap: ImageBitmap; crop: Crop; width: number; height: number; at: number; capturedAt: number };
 
@@ -30,16 +32,27 @@ scope.import = (url) => import(/* @vite-ignore */ url);
 
 const NO_FACE: Quat = [1, 0, 0, 0];
 let landmarker: FaceLandmarker | null = null;
+let comparing = false;
 
 scope.onmessage = ({ data }) => {
   if (data.type === 'start') void start(data);
+  else if (data.type === 'compare') compare(data.on);
   else detect(data);
 };
 
-async function start({ wasm, model, delegate, compare }: Extract<TrackerRequest, { type: 'start' }>) {
+function compare(on: boolean) {
+  comparing = on;
+  void landmarker?.setOptions({ outputFacialTransformationMatrixes: on });
+}
+
+async function start({ wasm, model, delegate }: Extract<TrackerRequest, { type: 'start' }>) {
   const create = async (using: 'GPU' | 'CPU') => {
     const files = await FilesetResolver.forVisionTasks(wasm, true);
+    const canvas = new OffscreenCanvas(1, 1);
+    // After the graphics driver restarts, the model goes on answering, but never finds a face again.
+    canvas.addEventListener('webglcontextlost', () => scope.postMessage({ type: 'failed', message: 'The graphics driver restarted' }));
     return FaceLandmarker.createFromOptions(files, {
+      canvas,
       baseOptions: { modelAssetPath: model, delegate: using },
       runningMode: 'VIDEO',
       numFaces: 1,
@@ -49,7 +62,7 @@ async function start({ wasm, model, delegate, compare }: Extract<TrackerRequest,
       minFacePresenceConfidence: 0.5,
       minTrackingConfidence: 0.6,
       outputFaceBlendshapes: true,
-      outputFacialTransformationMatrixes: compare,
+      outputFacialTransformationMatrixes: comparing,
     });
   };
   try {
@@ -61,6 +74,7 @@ async function start({ wasm, model, delegate, compare }: Extract<TrackerRequest,
       using = 'CPU';
       landmarker = await create(using);
     }
+    if (comparing) compare(true); // it may have been asked for while this was loading
     scope.postMessage({ type: 'ready', delegate: using });
   } catch (error) {
     scope.postMessage({ type: 'failed', message: error instanceof Error ? error.message : String(error) });

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Control } from './Control';
 import { Dot } from './Dot';
+import { LastMessage } from './StatusLine';
 import { useShell, useTessel, useUi } from './context';
 import { ICONS } from './icons';
 
@@ -28,9 +29,15 @@ export function Confirm() {
   if (!open) return null;
   return (
     <Dialog label="Clear the whole tile?" className="confirm">
-      <h2>Clear the whole tile?</h2>
-      <Control of="yes" />
+      <div className="question">
+        <h2>Clear the whole tile?</h2>
+        <div className="reply">
+          <LastMessage />
+        </div>
+      </div>
+      {/* The harmless answer is the one nearer to where the pointer rests. */}
       <Control of="no" />
+      <Control of="yes" />
     </Dialog>
   );
 }
@@ -39,6 +46,7 @@ export function Paused() {
   if (!useUi((ui) => ui.paused)) return null;
   return (
     <Dialog label="Paused" className="paused">
+      <h2>Paused</h2>
       <Control of="resume" icon={ICONS.play} detail={'Say \u201cResume\u201d, or hold the pointer here'} />
     </Dialog>
   );

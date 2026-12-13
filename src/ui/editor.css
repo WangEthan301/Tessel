@@ -422,3 +422,18 @@
   background: transparent;
   mask: none;
 }
+
+@media (forced-colors: active) {
+  .swatch[data-leaving] .control {
+    --mark: CanvasText;
+  }
+
+  .swatch[data-leaving] .cloth {
+    border-color: CanvasText;
+  }
+
+  .ask {
+    z-index: 1;
+    background: Canvas;
+  }
+}

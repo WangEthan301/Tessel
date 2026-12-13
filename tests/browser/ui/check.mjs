@@ -6,7 +6,7 @@ import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 import { ROOT } from '../lib.mjs';
 
-const SIZES = [[1280, 720], [1280, 632], [1024, 600], [1024, 768], [1366, 768], [1440, 900], [1920, 1080]];
+const SIZES = [[1280, 720], [1280, 632], [1024, 600], [1024, 768], [1366, 768], [1440, 900], [1920, 1080], [800, 450]];
 const SCREENS = {
   editor: [{}, 35],
   swapping: [{ swapFrom: 3 }, 35],
@@ -38,7 +38,7 @@ try {
           .map((el) => el.dataset.control ?? el.className),
       }));
       const where = `${name} at ${width}x${height}`;
-      const u = Math.max(0.8, Math.min(width / 1280, height / 720));
+      const u = Math.max(0.5, Math.min(width / 1280, height / 720));
       assert.equal(controls.length, count, where);
       assert.deepEqual(spilling, [], where);
       if (tile) assert.ok(Math.abs(tile.w - 560 * u) < 1 && Math.abs(tile.h - tile.w) < 0.1, where);

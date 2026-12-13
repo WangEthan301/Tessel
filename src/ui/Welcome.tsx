@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { STARTERS } from '../core/tile/starters';
 import { Icon } from './Icon';
-import { useTessel } from './context';
+import { useShell, useTessel } from './context';
 import { WORDMARK } from './icons';
 
 const CLOTH = STARTERS[0];
@@ -9,6 +9,7 @@ const CLOTH = STARTERS[0];
 /** A garment label sewn onto cloth: where the maker's name goes, and the promise about care. */
 export function Welcome() {
   const { app, painter } = useTessel();
+  const trouble = useShell((shell) => shell.trouble);
   const cloth = useRef<HTMLCanvasElement>(null);
   useLayoutEffect(() => painter.thumbnail(cloth.current!, CLOTH), [painter]);
   return (
@@ -31,7 +32,9 @@ export function Welcome() {
             Use a mouse
           </button>
         </div>
-        <p className="promise">Your camera picture never leaves this computer.</p>
+        <p className="promise" role="status">
+          {trouble ?? 'Your camera picture never leaves this computer.'}
+        </p>
         <svg className="stitches" aria-hidden="true">
           <rect width="100%" height="100%" />
         </svg>

@@ -18,7 +18,7 @@ const CAMERA_TROUBLE: Partial<Record<Shell['camera'], string>> = {
   blocked: 'Camera blocked: allow it in the address bar',
   missing: 'No camera found',
   busy: 'Another app is using the camera',
-  failed: 'The camera stopped working',
+  failed: 'The camera stopped. Trying again',
 };
 
 const ACTIVITY: Record<UiState['activity'], Omit<Status, 'stuck'>> = {
@@ -30,9 +30,16 @@ const ACTIVITY: Record<UiState['activity'], Omit<Status, 'stuck'>> = {
   away: { glyph: 'away', text: 'Looking away' },
 };
 
-export function statusOf(activity: UiState['activity'], { source, camera }: Pick<Shell, 'source' | 'camera'>): Status {
-  const trouble = source === 'camera' ? CAMERA_TROUBLE[camera] : undefined;
+export function statusOf(
+  activity: UiState['activity'],
+  { source, camera }: Pick<Shell, 'source' | 'camera'>,
+  { pointer, penDown }: { pointer: UiState['settings']['pointer']; penDown: boolean } = { pointer: 'head', penDown: false },
+): Status {
+  // With something else to point with, nothing is stuck for want of a camera.
+  const trouble = source === 'camera' && pointer === 'head' ? CAMERA_TROUBLE[camera] : undefined;
   if (trouble) return { glyph: 'camera', text: trouble, stuck: true };
+  // It paints the moment the pointer is back on the tile, so it has to be plain to see before then.
+  if (penDown && (activity === 'ready' || activity === 'talking')) return { glyph: 'painting', text: 'Pen down', stuck: false };
   return { ...ACTIVITY[activity], stuck: false };
 }
 

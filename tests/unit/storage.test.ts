@@ -26,6 +26,21 @@ describe('designs', () => {
     expect(again.slice(2).every((d) => d.starter)).toBe(true);
   });
 
+  test('saved in two windows at once are all kept, each in its newest version', () => {
+    const storage = fakeStorage();
+    const [one, two] = [createStore(storage), createStore(storage)];
+    one.save(drawn('a'), 1000);
+    one.save(drawn('b'), 2000);
+    two.save(drawn('c'), 3000);
+    one.save(drawn('a', 9), 4000);
+    two.save(drawn('c', 7), 5000);
+    for (const store of [two, createStore(storage)]) {
+      const mine = store.designs().filter((d) => !d.starter);
+      expect(mine.map((d) => [d.doc.id, d.savedAt])).toEqual([['c', 5000], ['a', 4000], ['b', 2000]]);
+      expect(mine[1].doc.cells[9]).toBe(8);
+    }
+  });
+
   test('one damaged design does not take the others with it', () => {
     const storage = fakeStorage();
     createStore(storage).save(drawn('good'), 1);
@@ -38,8 +53,10 @@ describe('designs', () => {
     expect(createStore(null).designs()).toHaveLength(STARTERS.length);
     const full = { getItem: () => '{oops', setItem: () => { throw new Error('QuotaExceededError'); } };
     const store = createStore(full);
-    store.save(drawn('kept'), 1);
+    expect(store.save(drawn('kept'), 1)).toBe(false);
     expect(store.designs()[0].doc.id).toBe('kept');
+    expect(createStore(null).save(drawn('lost'), 1)).toBe(false);
+    expect(createStore(fakeStorage()).save(drawn('safe'), 1)).toBe(true);
     expect(store.settings()).toEqual(DEFAULT_SETTINGS);
     expect(store.calibration()).toBeNull();
   });

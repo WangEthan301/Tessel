@@ -31,7 +31,7 @@ svg {
   display: block;
 }
 
-/* Only a window smaller than 1024x600 ever scrolls. */
+/* Only a window smaller than 640x360 ever scrolls. */
 .screen {
   position: fixed;
   inset: 0;
@@ -180,6 +180,11 @@ svg {
     radial-gradient(circle, var(--ink) calc(3.5 * var(--u)), var(--sheet) calc(4 * var(--u)) calc(6 * var(--u)), transparent calc(6.5 * var(--u))),
     conic-gradient(var(--ink) calc(var(--dwell, 0) * 1turn), transparent 0);
   mask: radial-gradient(circle, #000 calc(7 * var(--u)), transparent calc(7.5 * var(--u)) calc(11 * var(--u)), #000 calc(11.5 * var(--u)));
+}
+
+/* The voice pen is down, and will paint as soon as it is back on the tile. */
+.pointer[data-pen]::before {
+  border-width: calc(9 * var(--u));
 }
 
 /* Frozen while the mouth moves: the ring closes up around the spot it will paint. */

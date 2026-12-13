@@ -33,7 +33,7 @@ export function Studio() {
       <Recentring />
       <Coach />
       {replaying && <div className="replay-frame" />}
-      {replaying && screen === 'calibration' && <ReplayMarker floating />}
+      {replaying && (covered || screen === 'calibration') && <ReplayMarker floating />}
       <Pointer />
       <Announcement />
       <LayoutReporter />

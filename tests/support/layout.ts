@@ -19,12 +19,12 @@ export const EDITOR: Layout = {
   ],
 };
 
-export const PAUSED: Layout = { ...EDITOR, tile: null, controls: [control('resume', { x: 440, y: 260, w: 400, h: 200 })] };
+export const PAUSED: Layout = { ...EDITOR, tile: null, controls: [control('resume', { x: 280, y: 464, w: 720, h: 220 })] };
 
 export const CONFIRM: Layout = {
   ...EDITOR,
   tile: null,
-  controls: [control('yes', { x: 380, y: 340, w: 250, h: 120 }), control('no', { x: 650, y: 340, w: 250, h: 120 })],
+  controls: [control('no', { x: 258, y: 430, w: 380, h: 170 }), control('yes', { x: 642, y: 430, w: 380, h: 170 })],
 };
 
 export const GALLERY: Layout = {

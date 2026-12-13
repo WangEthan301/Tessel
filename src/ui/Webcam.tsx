@@ -12,7 +12,8 @@ export function Webcam() {
   const live = useShell((shell) => shell.stage === 'running' && shell.source === 'camera' && shell.camera === 'live' && !shell.replaying);
   const wanted = useUi((ui) => ui.settings.camera);
   const screen = useUi((ui) => ui.screen);
-  const place = !live ? 'away' : screen === 'calibration' ? 'calibration' : screen === 'editor' && wanted ? 'picture' : 'away';
+  const debug = useShell((shell) => shell.debug); // which needs the corner for its own controls
+  const place = !live ? 'away' : screen === 'calibration' ? 'calibration' : screen === 'editor' && wanted && !debug ? 'picture' : 'away';
 
   useLayoutEffect(() => frame.current!.prepend(app.video), [app]);
   useLayoutEffect(() => painter.attachMesh(mesh.current!), [painter]);

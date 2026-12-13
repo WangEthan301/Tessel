@@ -9,11 +9,12 @@ import { handText, messageOf, statusOf, voiceText } from './words';
 /** What Tessel can see and hear, then the last thing it heard and what it did about it. */
 export function StatusLine() {
   const replaying = useShell((shell) => shell.replaying);
+  const covered = useUi((ui) => ui.paused || ui.confirm !== null || ui.recentring !== null); // and then it's on top instead
   return (
     <div className="status">
       <State />
       <LastMessage />
-      {replaying && <ReplayMarker />}
+      {replaying && !covered && <ReplayMarker />}
     </div>
   );
 }
@@ -22,7 +23,9 @@ function State() {
   const activity = useUi((ui) => ui.activity);
   const source = useShell((shell) => shell.source);
   const camera = useShell((shell) => shell.camera);
-  const { glyph, text, stuck } = statusOf(activity, { source, camera });
+  const pointer = useUi((ui) => ui.settings.pointer);
+  const penDown = useUi((ui) => ui.penDown);
+  const { glyph, text, stuck } = statusOf(activity, { source, camera }, { pointer, penDown });
   return (
     <p className="state" data-stuck={stuck || undefined}>
       <Icon drawing={ICONS[glyph]} />
@@ -31,7 +34,7 @@ function State() {
   );
 }
 
-function LastMessage() {
+export function LastMessage() {
   const caption = useUi((ui) => ui.caption);
   const notice = useUi((ui) => ui.notice);
   const message = messageOf(caption, notice);

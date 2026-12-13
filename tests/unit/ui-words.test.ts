@@ -37,6 +37,9 @@ describe('the state', () => {
     expect(statusOf('lost', { source: 'camera', camera: 'busy' }).text).toBe('Another app is using the camera');
     expect(statusOf('lost', { source: 'camera', camera: 'live' }).text).toBe("Can't see your face");
     expect(statusOf('ready', { source: 'mouse', camera: 'missing' }).text).toBe('Ready');
+    expect(statusOf('ready', { source: 'camera', camera: 'blocked' }, { pointer: 'system', penDown: false }).text).toBe('Ready');
+    expect(statusOf('ready', { source: 'camera', camera: 'live' }, { pointer: 'head', penDown: true }).text).toBe('Pen down');
+    expect(statusOf('lost', { source: 'camera', camera: 'live' }, { pointer: 'head', penDown: true }).text).toBe("Can't see your face");
   });
 
   it('says where speech is going', () => {

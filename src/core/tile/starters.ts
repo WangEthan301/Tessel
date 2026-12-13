@@ -164,9 +164,42 @@ const CLASSICS = [
   },
 ];
 
-export const STARTERS: readonly TileDoc[] = CLASSICS.map(({ id, repeat, colours, rows }) => {
+function write({ id, repeat, colours, rows }: (typeof CLASSICS)[number], symmetry = 'off'): TileDoc {
   // The ground is always the first colour listed.
-  const doc = docFromJson({ tessel: 1, id, size: rows.length, colours, rows, ground: colours[0], symmetry: 'off', repeat, tileInches: 8 });
+  const doc = docFromJson({ tessel: 1, id, size: rows.length, colours, rows, ground: colours[0], symmetry, repeat, tileInches: 8 });
   if (!doc) throw new Error(`The ${id} pattern is written wrongly`);
   return doc;
-});
+}
+
+export const STARTERS: readonly TileDoc[] = CLASSICS.map((classic) => write(classic));
+
+/**
+ * The flower from the demo, still without its leaves at the sides: teal along the eighth row, from the
+ * fourth column outwards, finishes it. For rehearsing the end of the demo without drawing all of it.
+ */
+export const ALMOST: TileDoc = write(
+  {
+    id: 'almost',
+    repeat: 'straight',
+    colours: ['cream', 'coral', 'mustard', 'teal'],
+    rows: [
+      'aaaaaaaaaaaaaaaa',
+      'aaaaaaaddaaaaaaa',
+      'aaaaaaddddaaaaaa',
+      'aaabbbbddbbbbaaa',
+      'aabbbbbbbbbbbbaa',
+      'aabbbbbbbbbbbbaa',
+      'aaabbbbccbbbbaaa',
+      'aaabbbccccbbbaaa',
+      'aaabbbccccbbbaaa',
+      'aaabbbbccbbbbaaa',
+      'aabbbbbbbbbbbbaa',
+      'aabbbbbbbbbbbbaa',
+      'aaabbbbddbbbbaaa',
+      'aaaaaaddddaaaaaa',
+      'aaaaaaaddaaaaaaa',
+      'aaaaaaaaaaaaaaaa',
+    ],
+  },
+  'both',
+);

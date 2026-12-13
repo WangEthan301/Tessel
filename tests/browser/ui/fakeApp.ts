@@ -78,6 +78,7 @@ export function createFakeApp(startUi: UiStart, startShell: Partial<Shell>): Fak
     recording: false,
     prompt: null,
     debug: false,
+    trouble: null,
     announcement: { text: '', n: 0 },
     ...startShell,
   };

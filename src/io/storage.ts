@@ -12,7 +12,8 @@ import type { Calibration, Settings, TileDoc, Tuning } from '../core/types';
 export interface Store {
   /** Saved designs, newest first, then the classic patterns. */
   designs(): SavedDesign[];
-  save(doc: TileDoc, now: number): void;
+  /** False if this browser has no room left, or storage is switched off. */
+  save(doc: TileDoc, now: number): boolean;
   settings(): Settings;
   saveSettings(settings: Settings): void;
   calibration(): Calibration | null;
@@ -31,11 +32,12 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'> | null
       return null;
     }
   };
-  const write = (key: string, value: unknown) => {
+  const write = (key: string, value: unknown): boolean => {
     try {
       storage?.setItem(key, JSON.stringify(value));
+      return storage !== null;
     } catch {
-      // Full, or switched off. The design is still on screen, so carry on.
+      return false;
     }
   };
 
@@ -45,13 +47,19 @@ export function createStore(storage: Pick<Storage, 'getItem' | 'setItem'> | null
   return {
     designs: () => [...saved, ...starters],
     save(doc, now) {
-      saved = [{ doc, savedAt: now, starter: false }, ...saved.filter((d) => d.doc.id !== doc.id)];
-      write(DESIGNS, saved.map((d) => ({ savedAt: d.savedAt, design: docToJson(d.doc) })));
+      // Another window may have saved designs of its own since this one last looked.
+      const known = new Map<string, SavedDesign>();
+      for (const design of [...saved, ...readDesigns(read(DESIGNS))]) {
+        if (design.savedAt >= (known.get(design.doc.id)?.savedAt ?? -1)) known.set(design.doc.id, design);
+      }
+      known.delete(doc.id);
+      saved = [{ doc, savedAt: now, starter: false }, ...[...known.values()].sort((a, b) => b.savedAt - a.savedAt)];
+      return write(DESIGNS, saved.map((d) => ({ savedAt: d.savedAt, design: docToJson(d.doc) })));
     },
     settings: () => readSettings(read(SETTINGS)),
-    saveSettings: (settings) => write(SETTINGS, settings),
+    saveSettings: (settings) => void write(SETTINGS, settings),
     calibration: () => readCalibration(read(CALIBRATION)),
-    saveCalibration: (calibration) => write(CALIBRATION, calibration),
+    saveCalibration: (calibration) => void write(CALIBRATION, calibration),
   };
 }
 

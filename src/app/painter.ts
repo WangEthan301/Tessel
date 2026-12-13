@@ -2,6 +2,7 @@ import type { TileDoc } from '../core/types';
 import { drawThumbnail } from '../render/cloth';
 import { createCursor } from '../render/cursor';
 import { createLayerCache } from '../render/layers';
+import { forgetLight } from '../render/light';
 import { createMarks } from '../render/marks';
 import { drawMesh } from '../render/mesh';
 import { drawPaper } from '../render/paper';
@@ -26,6 +27,17 @@ export function createPainter(app: App): Painter {
     running = requestAnimationFrame(loop);
   }
 
+  /** When a graphics driver restarts, every picture comes back blank, including the ones kept to draw with. */
+  function redrawWhenRestored(canvas: HTMLCanvasElement, redraw: () => void): () => void {
+    const restored = () => {
+      for (const kept of [layers, source, pictureSource]) kept.clear();
+      forgetLight();
+      redraw();
+    };
+    canvas.addEventListener('contextrestored', restored);
+    return () => canvas.removeEventListener('contextrestored', restored);
+  }
+
   function attach(frame: Frame, canvases: readonly HTMLCanvasElement[]): () => void {
     const begin = () => {
       frames.add(frame);
@@ -39,9 +51,11 @@ export function createPainter(app: App): Painter {
       begin();
     });
     for (const canvas of canvases) sizes.observe(canvas, { box: 'device-pixel-content-box' });
+    const letGo = canvases.map((canvas) => redrawWhenRestored(canvas, () => frame(true)));
     if (canvases.length === 0) begin();
     return () => {
       sizes.disconnect();
+      for (const stop of letGo) stop();
       frames.delete(frame);
       if (frames.size > 0) return;
       cancelAnimationFrame(running);
@@ -100,6 +114,7 @@ export function createPainter(app: App): Painter {
       // Lettering drawn before the fonts arrive is in the wrong one.
       const lettering = () => preview.relabel();
       document.fonts.addEventListener('loadingdone', lettering);
+      canvas.addEventListener('contextrestored', lettering);
       const detach = attach(
         (resized) => {
           preview.frame(resized);
@@ -113,6 +128,7 @@ export function createPainter(app: App): Painter {
         detach();
         cancelIdleCallback(idle);
         document.fonts.removeEventListener('loadingdone', lettering);
+        canvas.removeEventListener('contextrestored', lettering);
       };
     },
 
@@ -135,7 +151,10 @@ export function createPainter(app: App): Painter {
       pictures.set(canvas, doc);
       if (known) drawPicture(canvas);
       // It is drawn as soon as its size is known, which is before it is first seen.
-      else pictureSizes.observe(canvas, { box: 'device-pixel-content-box' });
+      else {
+        pictureSizes.observe(canvas, { box: 'device-pixel-content-box' });
+        redrawWhenRestored(canvas, () => drawPicture(canvas));
+      }
     },
   };
 }

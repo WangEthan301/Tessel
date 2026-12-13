@@ -30,6 +30,9 @@ const BOOST = 4;
 const HEALTHY_MS = 1000;
 const MAX_DELAY_MS = 5000;
 
+/** Utterance numbers carry on from one session to the next, and from one recogniser to another, so no two are the same. */
+let firstId = 0;
+
 // The parts of the API used here; TypeScript doesn't know the newer ones yet.
 interface Result {
   readonly isFinal: boolean;
@@ -75,8 +78,6 @@ export function startSpeech(options: SpeechOptions, Recogniser = findRecogniser(
   let current: Recogniser | null = null;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let delay = 0;
-  /** Utterance numbers carry on from one session to the next, so no two are ever the same. */
-  let firstId = 0;
   let biased = source === 'device' && options.phrases.length > 0;
 
   function finish(status: VoiceStatus) {
@@ -110,23 +111,23 @@ export function startSpeech(options: SpeechOptions, Recogniser = findRecogniser(
     if (biased) bias(recogniser);
 
     const began = Date.now();
-    let seen = 0;
+    const first = firstId;
     recogniser.onstart = () => onStatus('listening');
     recogniser.onresult = ({ resultIndex, results }) => {
       if (stopped) return;
-      seen = Math.max(seen, results.length);
+      firstId = Math.max(firstId, first + results.length);
       // Finished results each stand alone. Chrome may split what is still being said across several
       // unfinished ones, so those are joined and reported as one utterance.
       let unfinished = results.length;
       for (let i = results.length - 1; i >= 0 && !results[i].isFinal; i--) unfinished = i;
       for (let i = resultIndex; i < unfinished; i++) {
         const texts = Array.from({ length: results[i].length }, (_, n) => results[i][n].transcript.trim());
-        onTranscript({ utterance: firstId + i, texts, final: true });
+        onTranscript({ utterance: first + i, texts, final: true });
       }
       if (unfinished < results.length) {
         let text = '';
         for (let i = unfinished; i < results.length; i++) text += results[i][0].transcript;
-        onTranscript({ utterance: firstId + unfinished, texts: [text.trim()], final: false });
+        onTranscript({ utterance: first + unfinished, texts: [text.trim()], final: false });
       }
     };
     recogniser.onerror = ({ error }) => {
@@ -143,7 +144,6 @@ export function startSpeech(options: SpeechOptions, Recogniser = findRecogniser(
     recogniser.onend = () => {
       if (current === recogniser) current = null;
       if (stopped) return;
-      firstId += seen + 1;
       delay = Date.now() - began >= HEALTHY_MS ? 0 : Math.min(MAX_DELAY_MS, Math.max(250, delay * 2));
       retry = setTimeout(listen, delay);
     };

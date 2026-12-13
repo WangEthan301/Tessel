@@ -200,17 +200,226 @@ await check('demo: plays through to the end, always marked as a replay', {}, asy
   return `frame gaps: 50% ${percentile(gaps, 50).toFixed(1)} ms, 95% ${percentile(gaps, 95).toFixed(1)} ms, worst ${Math.max(...gaps).toFixed(0)} ms`;
 });
 
-for (const [width, height] of [[1280, 720], [1280, 632], [1024, 600], [1920, 1080]]) {
+await check('recording: one begun partway through plays back the same', {}, async (page) => {
+  await open(page, '&source=mouse&design=almost');
+  await page.waitForSelector('[data-tile]');
+  for (const key of ['KeyT', 'KeyE']) await page.keyboard.press(key);
+  for (const key of ['colour:teal', 'preview:tote']) await control(page, key).click();
+  await page.evaluate(() => window.tessel.toggleRecording());
+  await paint(page, [7, 3], [7, 1]);
+  const state = () => page.evaluate(() => { const { doc, ui } = window.tessel.view(); return { cells: [...doc.cells].join(), colour: ui.colour, preview: ui.preview }; });
+  const done = await state();
+  expect(await colourAt(page, 8, 13), 8, 'the last leaf, mirrored');
+  await shot(page, 'almost-finished');
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.tessel.toggleRecording())]);
+  await control(page, 'undo').click();
+  await control(page, 'colour:navy').click();
+  const json = JSON.parse(readFileSync(await saved.path(), 'utf8'));
+  // As it was the moment before it ended, since it goes back to the present after that.
+  const last = await page.evaluate(async (session) => {
+    let seen = null;
+    window.tessel.replay(session);
+    while (window.tessel.shell().replaying) {
+      const { doc, ui } = window.tessel.view();
+      seen = { cells: [...doc.cells].join(), colour: ui.colour, preview: ui.preview };
+      await new Promise(requestAnimationFrame);
+    }
+    return seen;
+  }, json);
+  expect(last, done, 'the replay');
+});
+
+await check('starting: a demo that will not load says so, and a mouse can be swapped for the camera', { camera, tolerate: /demo\.session\.json|ERR_FAILED/ }, async (page) => {
+  await page.route('**/demo.session.json', (route) => route.abort());
+  await open(page);
+  await page.getByRole('button', { name: 'Watch a demo' }).click();
+  await page.getByText('The demo could not be loaded').waitFor();
+  await page.getByRole('button', { name: 'Use a mouse' }).click();
+  await control(page, 'settings').click();
+  await control(page, 'set:pointer-head').click();
+  await page.waitForFunction(() => window.tessel.shell().camera === 'live' && window.tessel.ui().screen === 'calibration', undefined, { timeout: 20_000 });
+});
+
+// ---------------------------------------------------------------- when things go wrong
+
+/** Someone who has calibrated before: the camera starts by itself and the editor opens. */
+const been = (page) =>
+  page.addInitScript(() => {
+    localStorage.setItem(
+      'tessel.calibration',
+      JSON.stringify({ neutral: [1, 0, 0, 0], range: { left: 15, right: 15, up: 10, down: 10 }, jaw: { rest: 0.02, open: 0.5, speech: 0.2 }, brow: { rest: 0.02, raised: 0.5 }, tip: { yaw: 0, pitch: 0 } }),
+    );
+  });
+const until = (page, what, test, ms = 15_000) => page.waitForFunction(test, undefined, { timeout: ms, polling: 100 }).catch(() => Promise.reject(new Error(`waited ${ms} ms for ${what}`)));
+const cameraIs = (page, status, ms) => page.waitForFunction((wanted) => window.tessel.shell().camera === wanted, status, { timeout: ms ?? 15_000, polling: 50 }).catch(async () => {
+  throw new Error(`the camera should be ${status}, but is ${await page.evaluate(() => window.tessel.shell().camera)}`);
+});
+const pointing = () => window.tessel.view().pointer.status === 'ok' && window.tessel.ui().recentring === null;
+/** Stands in for the devices. `window.refuse` is the error to give, and `window.prompting` leaves the microphone's prompt unanswered. */
+const devices = (page, { refuse = null, prompting = false } = {}) =>
+  page.addInitScript(
+    ([refuse, prompting]) => {
+      Object.assign(window, { refuse, prompting, asked: 0, streams: [] });
+      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (want) => {
+        window.asked++;
+        if (want.video && window.refuse) throw new DOMException('', window.refuse);
+        while (want.audio && window.prompting) await new Promise((done) => setTimeout(done, 50));
+        const stream = await real(want);
+        window.streams.push(stream);
+        return stream;
+      };
+      const query = navigator.permissions.query.bind(navigator.permissions);
+      navigator.permissions.query = (what) => (what.name === 'microphone' && prompting ? Promise.resolve({ state: 'prompt' }) : what.name === 'camera' ? Promise.resolve({ state: 'granted' }) : query(what));
+    },
+    [refuse, prompting],
+  );
+
+await check('trouble: the graphics driver restarts', { camera, tolerate: /./ }, async (page, context) => {
+  await been(page);
+  await open(page, '&source=camera');
+  await until(page, 'the pointer', pointing);
+  await page.evaluate(() => window.tessel.press('preview:tote'));
+  await page.waitForTimeout(1200);
+  const colours = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.paper, .picture > canvas')].map((c) => {
+        const { data } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+        const seen = new Set();
+        for (let i = 0; i < data.length; i += 4 * 997) seen.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+        return { black: seen.size === 1 && seen.has(0), shades: seen.size };
+      }),
+    );
+  const before = await colours();
+  await shot(page, 'before-graphics-restart');
+  const cdp = await context.browser().newBrowserCDPSession();
+  const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
+  process.kill(processInfo.find((p) => /gpu/i.test(p.type)).id);
+  const killed = Date.now();
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => (window.since = window.tessel.now()));
+  await until(page, 'the pointer to come back', () => window.tessel.view().pointer.status === 'ok' && window.tessel.stats().fps > 10 && window.tessel.now() - window.since > 1000, 25_000);
+  const took = Date.now() - killed;
+  const after = await colours();
+  await shot(page, 'after-graphics-restart');
+  ok(!after.some((c) => c.black), `something is still black: ${JSON.stringify(after)}`);
+  ok(after[1].shades > before[1].shades * 0.9, `the cloth has lost its weave and folds: ${JSON.stringify({ before, after })}`);
+  return `pointing again ${(took / 1000).toFixed(1)} s later, on the ${await page.evaluate(() => window.tessel.stats().delegate)}`;
+});
+
+await check('trouble: another app has the camera, and later takes it away', { camera }, async (page) => {
+  await been(page);
+  await devices(page, { refuse: 'NotReadableError' });
+  await open(page, '&source=camera');
+  await cameraIs(page, 'busy');
+  await page.evaluate(() => (window.refuse = null));
+  await cameraIs(page, 'live');
+  await until(page, 'the pointer', pointing);
+  await page.evaluate(() => {
+    window.refuse = 'NotFoundError';
+    const [track] = window.tessel.video.srcObject.getVideoTracks();
+    track.stop();
+    track.dispatchEvent(new Event('ended'));
+  });
+  await page.waitForTimeout(1500);
+  ok(['failed', 'missing'].includes(await page.evaluate(() => window.tessel.shell().camera)), 'it should say that the camera has gone');
+  await page.evaluate(() => (window.refuse = null));
+  await cameraIs(page, 'live');
+  await until(page, 'the pointer to come back', pointing);
+});
+
+await check('trouble: nobody is there to answer the microphone prompt', { camera }, async (page) => {
+  await been(page);
+  await devices(page, { prompting: true });
+  await open(page); // nothing clicked: it starts by itself
+  await cameraIs(page, 'live');
+  await until(page, 'the pointer', pointing);
+  expect(await page.evaluate(() => window.tessel.shell().voice), 'asking', 'voice');
+  await page.evaluate(() => (window.prompting = false));
+  await until(page, 'the microphone', () => window.tessel.shell().voice !== 'asking');
+});
+
+await check('trouble: the network goes away', { camera, tolerate: /ERR_INTERNET_DISCONNECTED/ }, async (page, context) => {
+  await been(page);
+  await open(page, '&source=camera');
+  await until(page, 'the pointer', pointing);
+  await context.setOffline(true);
+  await page.evaluate(() => window.tessel.press('colour:teal'));
+  const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('KeyX')]);
+  ok(/\.zip$/.test(file.suggestedFilename()), 'export should still work');
+  await page.evaluate(() => window.tessel.toggleRecording());
+  await page.waitForTimeout(1500);
+  const compared = await page.evaluate(() => window.tessel.shell().recording && window.tessel.view().pointer.status);
+  expect(compared, 'ok', 'the pointer while recording');
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.tessel.toggleRecording())]);
+  const session = JSON.parse(readFileSync(await saved.path(), 'utf8'));
+  ok(session.inputs.some((i) => i.k === 'face' && i.face.compare), 'a recording should compare the ways of following a head');
+  return `${session.inputs.length} inputs recorded`;
+});
+
+await check('trouble: the face model cannot be fetched', { camera, tolerate: /./ }, async (page) => {
+  let workers = 0;
+  page.on('worker', () => workers++);
+  await page.route('**/face_landmarker.task', (route) => route.abort());
+  await open(page, '&source=camera');
+  await cameraIs(page, 'failed');
+  await page.waitForTimeout(6000);
+  ok(workers <= 7, `it started ${workers} trackers`);
+  await page.unroute('**/face_landmarker.task');
+  await cameraIs(page, 'live');
+  return `${workers} tries, then it worked`;
+});
+
+await check('trouble: voice is switched about while the prompt is up', { camera }, async (page) => {
+  await been(page);
+  await devices(page);
+  await page.addInitScript(() => {
+    window.listening = 0;
+    window.SpeechRecognition = window.webkitSpeechRecognition = class {
+      static available = async () => 'available';
+      static install = async () => true;
+      start() { window.listening++; this.on = true; setTimeout(() => this.onstart?.()); }
+      abort() { if (this.on) window.listening--; this.on = false; }
+    };
+  });
+  await open(page, '&source=camera');
+  await until(page, 'voice', () => window.tessel.shell().voice === 'listening');
+  const choose = (option) => page.evaluate((key) => window.tessel.press(key), `set:voice-${option}`);
+  const microphones = () => page.evaluate(() => window.streams.flatMap((s) => s.getAudioTracks()).filter((t) => t.readyState === 'live').length);
+  await page.evaluate(() => window.tessel.press('settings'));
+  await choose('off');
+  expect([await microphones(), await page.evaluate(() => window.listening)], [0, 0], 'microphones and recognisers with voice off');
+  await page.evaluate(() => (window.prompting = true));
+  await choose('device');
+  await choose('cloud');
+  await page.evaluate(() => (window.prompting = false));
+  await until(page, 'voice again', () => window.tessel.shell().voice === 'listening');
+  await page.waitForTimeout(400);
+  expect([await microphones(), await page.evaluate(() => window.listening)], [1, 1], 'microphones and recognisers after changing twice');
+  await page.evaluate(() => (window.prompting = true));
+  await choose('off');
+  await choose('device');
+  await choose('off');
+  await page.evaluate(() => (window.prompting = false));
+  await page.waitForTimeout(400);
+  expect([await microphones(), await page.evaluate(() => window.listening)], [0, 0], 'microphones and recognisers after switching off again');
+});
+
+for (const [width, height] of [[1280, 720], [1280, 632], [1024, 600], [1920, 1080], [800, 450]]) {
   await check(`layout at ${width}x${height}: every control is on screen, big enough and clear of the others`, { size: { width, height } }, async (page) => {
     await open(page, '&source=mouse');
     await page.waitForSelector('[data-tile]');
     const problems = [];
     const inspect = async (screen) => {
       await page.waitForTimeout(250);
-      const boxes = await page.evaluate(() => [...document.querySelectorAll('[data-control]')].filter((e) => e.checkVisibility()).map((e) => { const r = e.getBoundingClientRect(); return { key: e.dataset.control, x: r.x, y: r.y, w: r.width, h: r.height }; }));
+      // Under a question, nothing but its answers can be pressed.
+      const boxes = await page.evaluate(() => [...(document.querySelector('[data-modal]') ?? document).querySelectorAll('[data-control]')].filter((e) => e.checkVisibility()).map((e) => { const r = e.getBoundingClientRect(); return { key: e.dataset.control, x: r.x, y: r.y, w: r.width, h: r.height }; }));
       ok(boxes.length > 0, `no controls on the ${screen}`);
-      const unit = Math.max(0.8, Math.min(width / 1280, height / 720));
+      const unit = Math.max(0.5, Math.min(width / 1280, height / 720));
+      const rest = await page.evaluate(() => { const r = document.querySelector('[data-tile]')?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
       for (const b of boxes) {
+        const near = 60 * unit;
+        if (rest && rest.x > b.x - near && rest.x < b.x + b.w + near && rest.y > b.y - near && rest.y < b.y + b.h + near) problems.push(`${screen}: ${b.key} is where the pointer rests`);
         if (b.x < -1 || b.y < -1 || b.x + b.w > width + 1 || b.y + b.h > height + 1) problems.push(`${screen}: ${b.key} goes off the screen`);
         if (b.w < 72 * unit || b.h < 48 * unit) problems.push(`${screen}: ${b.key} is only ${b.w.toFixed(0)}x${b.h.toFixed(0)}`);
         for (const o of boxes) {

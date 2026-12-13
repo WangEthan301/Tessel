@@ -127,6 +127,11 @@ describe('what was said', () => {
     await vi.advanceTimersByTimeAsync(1);
     last().hear(0, [['coral'], true]);
     expect(new Set(heard.map((h) => h.utterance)).size).toBe(2);
+    // Nor when they choose another recogniser.
+    listen();
+    await settle();
+    last().hear(0, [['navy'], true]);
+    expect(new Set(heard.map((h) => h.utterance)).size).toBe(3);
   });
 });
 
